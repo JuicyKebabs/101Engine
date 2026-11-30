@@ -1,85 +1,85 @@
 {
-    "actors": [
+  "actors": [
+    {
+      "components": [
         {
-            "components": [
-                {
-                    "localObjectId": 2,
-                    "properties": {
-                        "name": "",
-                        "position": [
-                            0.0,
-                            0.0,
-                            0.0
-                        ],
-                        "rotation": [
-                            0.0,
-                            0.0,
-                            0.0,
-                            1.0
-                        ],
-                        "scale": [
-                            10.0,
-                            8.0,
-                            1.0
-                        ]
-                    },
-                    "type": "Transform"
-                },
-                {
-                    "localObjectId": 3,
-                    "properties": {
-                        "center": [
-                            0.0,
-                            0.0,
-                            0.0
-                        ],
-                        "isTrigger": false,
-                        "layer": 3,
-                        "name": "",
-                        "rotation": [
-                            0.0,
-                            0.0,
-                            0.0,
-                            1.0
-                        ],
-                        "scale": [
-                            1.100000023841858,
-                            1.100000023841858,
-                            1.100000023841858
-                        ],
-                        "type": 0
-                    },
-                    "type": "Collider"
-                },
-                {
-                    "localObjectId": 4,
-                    "properties": {
-                        "color": [
-                            0.19835789661461573,
-                            0.19835789661461573,
-                            0.19835789661461573,
-                            1.0
-                        ],
-                        "meshAssetId": "{B2C1C7D2-A905-4951-92EE-9D85CE3FA93C}",
-                        "name": "",
-                        "sortOrderInCanvas": 0,
-                        "visible": true,
-                        "castShadow": true
-                    },
-                    "type": "MeshRenderer"
-                }
+          "localObjectId": 2,
+          "properties": {
+            "name": "",
+            "position": [
+              0.0,
+              0.0,
+              0.0
             ],
-            "localObjectId": 1,
-            "parentLocalObjectId": null,
-            "properties": {
-                "is_active": true,
-                "name": "Wall",
-                "tag": "Wall"
-            }
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              10.0,
+              8.0,
+              1.0
+            ]
+          },
+          "type": "Transform"
+        },
+        {
+          "localObjectId": 3,
+          "properties": {
+            "center": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "isTrigger": false,
+            "layer": 3,
+            "name": "",
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.100000023841858,
+              1.100000023841858,
+              1.100000023841858
+            ],
+            "type": 0
+          },
+          "type": "Collider"
+        },
+        {
+          "localObjectId": 4,
+          "properties": {
+            "castShadow": true,
+            "color": [
+              0.19835789501667023,
+              0.19835789501667023,
+              0.19835789501667023,
+              1.0
+            ],
+            "meshAssetId": "{B2C1C7D2-A905-4951-92EE-9D85CE3FA93C}",
+            "name": "",
+            "sortOrderInCanvas": 0,
+            "visible": true
+          },
+          "type": "MeshRenderer"
         }
-    ],
-    "definitionRevision": "{4DD366F5-293F-42F5-B445-974DCC1C1504}",
-    "nextLocalObjectId": 5,
-    "rootActorLocalObjectId": 1,
-    "version": 1
+      ],
+      "localObjectId": 1,
+      "parentLocalObjectId": null,
+      "properties": {
+        "is_active": true,
+        "name": "Wall",
+        "tag": "Wall"
+      }
+    }
+  ],
+  "definitionRevision": "{12E19A10-4258-4E4E-87EF-58EA2813898E}",
+  "nextLocalObjectId": 6,
+  "rootActorLocalObjectId": 1,
+  "version": 1
 }

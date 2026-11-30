@@ -602,12 +602,14 @@ Result LoadShader(const std::filesystem::path& absoluteBaseDirectory, const std:
 	}
 
 	std::ifstream input(resolved, std::ios::binary | std::ios::ate);
+
 	if (!input)
 	{
 		return Failure("Cannot open compiled Shader.");
 	}
 
 	const std::streamoff size = input.tellg();
+
 	if (size <= 0 || static_cast<std::uintmax_t>(size) > (std::numeric_limits<std::size_t>::max)())
 	{
 		return Failure("Compiled Shader size is invalid.");
@@ -615,6 +617,7 @@ Result LoadShader(const std::filesystem::path& absoluteBaseDirectory, const std:
 
 	std::vector<std::byte> candidate(static_cast<std::size_t>(size));
 	input.seekg(0);
+
 	if (!input.read(reinterpret_cast<char*>(candidate.data()), size))
 	{
 		return Failure("Cannot read complete compiled Shader.");

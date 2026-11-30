@@ -33,7 +33,7 @@
                 }
             ],
             "rootActorGuid": "{09022CF5-C3AF-4818-B8C6-D94A5D149FB5}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -47,7 +47,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -96,7 +96,7 @@
                 }
             ],
             "rootActorGuid": "{166CEDBD-2685-4C27-A8ED-E003544860A8}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -131,7 +131,7 @@
                 }
             ],
             "rootActorGuid": "{17294701-0AD9-49C1-8D26-22950BAF4BA3}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -160,7 +160,7 @@
                 }
             ],
             "rootActorGuid": "{1B207AC3-BB0A-4B57-9AE7-E3D35D2EF92E}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -170,7 +170,7 @@
                 }
             ],
             "assetGuid": "{B9F85EDE-7796-4815-8DFF-65467F5A1A77}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -195,7 +195,7 @@
                 }
             ],
             "rootActorGuid": "{2EE01130-564C-4BC0-8F73-A389B95E9F38}",
-            "sourceDefinitionRevision": "{4DD366F5-293F-42F5-B445-974DCC1C1504}"
+            "sourceDefinitionRevision": "{12E19A10-4258-4E4E-87EF-58EA2813898E}"
         },
         {
             "actorGuids": [
@@ -209,7 +209,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -264,7 +264,7 @@
                 }
             ],
             "rootActorGuid": "{3580655F-7D9B-4E66-9620-B9794DEADE73}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -274,7 +274,7 @@
                 }
             ],
             "assetGuid": "{B9F85EDE-7796-4815-8DFF-65467F5A1A77}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -299,7 +299,7 @@
                 }
             ],
             "rootActorGuid": "{36EC06BD-C3AF-4C35-8322-D3CCD7A45E56}",
-            "sourceDefinitionRevision": "{4DD366F5-293F-42F5-B445-974DCC1C1504}"
+            "sourceDefinitionRevision": "{12E19A10-4258-4E4E-87EF-58EA2813898E}"
         },
         {
             "actorGuids": [
@@ -334,7 +334,7 @@
                 }
             ],
             "rootActorGuid": "{4017EAD6-44CB-473D-A74A-3159FB44A1CB}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -364,7 +364,7 @@
                 }
             ],
             "rootActorGuid": "{40CB36BA-75D3-4A3B-9458-E60E70131C5F}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -394,7 +394,7 @@
                 }
             ],
             "rootActorGuid": "{414EA727-9F94-42C6-BDCE-0E7049891CE6}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -429,7 +429,7 @@
                 }
             ],
             "rootActorGuid": "{43390CD5-801A-4E9E-BC9F-8CE99D9F2E92}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -443,7 +443,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -492,7 +492,7 @@
                 }
             ],
             "rootActorGuid": "{4F9D7457-76E4-40EC-9643-BC346C5A5A7D}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -527,7 +527,7 @@
                 }
             ],
             "rootActorGuid": "{5264698C-108D-49DE-95D6-04584F29BD51}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -541,7 +541,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -596,7 +596,7 @@
                 }
             ],
             "rootActorGuid": "{5C4D52B1-9808-487E-A912-70B7211565DD}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -631,7 +631,7 @@
                 }
             ],
             "rootActorGuid": "{5D324FF4-0732-4C3E-8079-B3929BDE9A79}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -666,7 +666,7 @@
                 }
             ],
             "rootActorGuid": "{5F6826C2-541A-4603-8B07-8BEDB07CD9E1}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -680,7 +680,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -735,7 +735,7 @@
                 }
             ],
             "rootActorGuid": "{61071BB7-26D1-4A34-801D-7BEBAA1A8F81}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -749,7 +749,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -804,7 +804,7 @@
                 }
             ],
             "rootActorGuid": "{66F56695-24C0-4959-A0BB-E19875D3A3FA}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -818,7 +818,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -848,7 +848,7 @@
                 }
             ],
             "assetGuid": "{B9F85EDE-7796-4815-8DFF-65467F5A1A77}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -873,7 +873,7 @@
                 }
             ],
             "rootActorGuid": "{6CC47649-CC29-4652-ABD4-033CD2811D4E}",
-            "sourceDefinitionRevision": "{4DD366F5-293F-42F5-B445-974DCC1C1504}"
+            "sourceDefinitionRevision": "{12E19A10-4258-4E4E-87EF-58EA2813898E}"
         },
         {
             "actorGuids": [
@@ -908,7 +908,7 @@
                 }
             ],
             "rootActorGuid": "{6DE2C7B8-57F7-4378-A555-88822835ABF3}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -922,7 +922,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -977,7 +977,7 @@
                 }
             ],
             "rootActorGuid": "{71084C91-5902-42F3-91C9-DD12ACC385AB}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1012,7 +1012,7 @@
                 }
             ],
             "rootActorGuid": "{72CBD742-BF4C-4CDE-A039-346AD46EBDEA}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1026,7 +1026,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1081,7 +1081,7 @@
                 }
             ],
             "rootActorGuid": "{77A7B858-B9D6-4F6D-B276-08A061999F3C}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1095,7 +1095,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1125,7 +1125,7 @@
                 }
             ],
             "assetGuid": "{B9F85EDE-7796-4815-8DFF-65467F5A1A77}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1150,7 +1150,7 @@
                 }
             ],
             "rootActorGuid": "{7B336458-BF5B-4E8D-8672-3A4B1530936A}",
-            "sourceDefinitionRevision": "{4DD366F5-293F-42F5-B445-974DCC1C1504}"
+            "sourceDefinitionRevision": "{12E19A10-4258-4E4E-87EF-58EA2813898E}"
         },
         {
             "actorGuids": [
@@ -1164,7 +1164,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1213,7 +1213,7 @@
                 }
             ],
             "rootActorGuid": "{7F7AB3E0-44E3-4DFD-A439-B6266830C847}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1248,7 +1248,7 @@
                 }
             ],
             "rootActorGuid": "{80AB4B09-5B0E-4712-8961-A52919E14307}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1262,7 +1262,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1317,7 +1317,7 @@
                 }
             ],
             "rootActorGuid": "{84A6ED25-7823-4500-9738-35748939ED38}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1331,7 +1331,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1386,7 +1386,7 @@
                 }
             ],
             "rootActorGuid": "{8AE6C58B-5B5F-410E-872E-E0E0E387E8C6}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1415,7 +1415,7 @@
                 }
             ],
             "rootActorGuid": "{8D44D362-87AD-4417-8687-17C7A4777812}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1429,7 +1429,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1478,7 +1478,7 @@
                 }
             ],
             "rootActorGuid": "{91D40C3C-DA9C-4454-8C40-B2CB98E6543E}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1513,7 +1513,7 @@
                 }
             ],
             "rootActorGuid": "{938B96F5-F6BC-4C5A-9B2E-0A534AF6E34E}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1548,7 +1548,7 @@
                 }
             ],
             "rootActorGuid": "{9A875A29-6379-4571-9B73-D7C683B33210}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1583,7 +1583,7 @@
                 }
             ],
             "rootActorGuid": "{9D112378-0834-480D-8B2B-1CB63288A57F}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1597,7 +1597,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1652,7 +1652,7 @@
                 }
             ],
             "rootActorGuid": "{AFE70969-7163-4E59-BDFA-CB00A92E1738}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1687,7 +1687,7 @@
                 }
             ],
             "rootActorGuid": "{B028416B-E28D-487A-A8A3-7E6475447AC0}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1722,7 +1722,7 @@
                 }
             ],
             "rootActorGuid": "{B0A2EF52-C325-4CE7-A0BE-3C337597E525}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1757,7 +1757,7 @@
                 }
             ],
             "rootActorGuid": "{B0FB46D1-EEAC-4BF2-8435-1706A485A565}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1792,7 +1792,7 @@
                 }
             ],
             "rootActorGuid": "{B1DECE55-6553-4723-B2E8-9B1875BDF001}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1827,7 +1827,7 @@
                 }
             ],
             "rootActorGuid": "{B509DF3D-3680-4439-ABFD-B01AB8A6D621}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1862,7 +1862,7 @@
                 }
             ],
             "rootActorGuid": "{BBD173C1-8B5D-456B-889C-72DA8A36C711}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1874,7 +1874,7 @@
             "assetGuid": "{32401CE8-0E2A-4355-8174-C403A04B5353}",
             "externalParentActorGuid": "{E2B88067-FACF-4A69-AF4F-7280819BE775}",
             "rootActorGuid": "{BCDD774D-6FF0-4D75-B947-8989AA7C45F0}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1909,7 +1909,7 @@
                 }
             ],
             "rootActorGuid": "{BE08DC95-5AD6-4937-9047-2CF5EE502DEF}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1923,7 +1923,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -1978,7 +1978,7 @@
                 }
             ],
             "rootActorGuid": "{C81B210F-5877-4E6A-A16F-C3DD6ACC8EE1}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -1992,7 +1992,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2016,7 +2016,7 @@
                 }
             ],
             "assetGuid": "{B9F85EDE-7796-4815-8DFF-65467F5A1A77}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2035,7 +2035,7 @@
                 }
             ],
             "rootActorGuid": "{D50F66E2-ED39-43F2-A091-F67B60F39A11}",
-            "sourceDefinitionRevision": "{4DD366F5-293F-42F5-B445-974DCC1C1504}"
+            "sourceDefinitionRevision": "{12E19A10-4258-4E4E-87EF-58EA2813898E}"
         },
         {
             "actorGuids": [
@@ -2049,7 +2049,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2098,7 +2098,7 @@
                 }
             ],
             "rootActorGuid": "{DE0A4386-5496-48ED-93E9-B7913B8B6401}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -2112,7 +2112,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2167,7 +2167,7 @@
                 }
             ],
             "rootActorGuid": "{E0272B6B-175F-4373-A2F0-A5B6762DF06C}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -2202,7 +2202,7 @@
                 }
             ],
             "rootActorGuid": "{E09A0C3B-6A23-48E1-AE08-2A4ACD49D9C3}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -2232,7 +2232,7 @@
                 }
             ],
             "rootActorGuid": "{E0E2C9B4-43F5-4142-AA17-7D1D5765E022}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -2246,7 +2246,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2301,7 +2301,7 @@
                 }
             ],
             "rootActorGuid": "{E79A5A7D-327C-4469-85C1-7250A8786E30}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -2315,7 +2315,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2349,7 +2349,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2377,7 +2377,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2426,7 +2426,7 @@
                 }
             ],
             "rootActorGuid": "{F1636F24-C139-4143-A125-EC3509DBE7A4}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -2461,7 +2461,7 @@
                 }
             ],
             "rootActorGuid": "{F91FFAEB-EB18-48C7-90A2-066456E0A61B}",
-            "sourceDefinitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}"
+            "sourceDefinitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}"
         },
         {
             "actorGuids": [
@@ -2475,7 +2475,7 @@
                 }
             ],
             "assetGuid": "{2293AC0F-11CF-4DC0-8629-CD470E81129A}",
-            "externalParentActorGuid": null,
+            "externalParentActorGuid": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
             "propertyOverrides": [
                 {
                     "properties": {
@@ -2941,7 +2941,7 @@
             ],
             "is_active": true,
             "name": "Rock2",
-            "parentId": null,
+            "parentId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "tag": "None"
         },
         {
@@ -3347,6 +3347,37 @@
             "tag": "None"
         },
         {
+            "actorId": "{702C63E8-C89F-4ABC-9C7F-9481A1F7E8A5}",
+            "components": [
+                {
+                    "data": {
+                        "name": "",
+                        "position": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "rotation": [
+                            0.0,
+                            0.0,
+                            0.0,
+                            1.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ]
+                    },
+                    "type": "Transform"
+                }
+            ],
+            "is_active": true,
+            "name": "Targets",
+            "parentId": null,
+            "tag": "None"
+        },
+        {
             "actorId": "{773DF552-323A-4B31-B9CB-5ACD2D94B272}",
             "components": [
                 {
@@ -3732,6 +3763,37 @@
             ],
             "is_active": true,
             "name": "Rock5",
+            "parentId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
+            "tag": "None"
+        },
+        {
+            "actorId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
+            "components": [
+                {
+                    "data": {
+                        "name": "",
+                        "position": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "rotation": [
+                            0.0,
+                            0.0,
+                            0.0,
+                            1.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ]
+                    },
+                    "type": "Transform"
+                }
+            ],
+            "is_active": true,
+            "name": "Field",
             "parentId": null,
             "tag": "None"
         },
@@ -3810,7 +3872,7 @@
             ],
             "is_active": true,
             "name": "Rock8",
-            "parentId": null,
+            "parentId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "tag": "None"
         },
         {
@@ -3841,7 +3903,7 @@
             ],
             "is_active": true,
             "name": "Rock6",
-            "parentId": null,
+            "parentId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "tag": "None"
         },
         {
@@ -3872,7 +3934,7 @@
             ],
             "is_active": true,
             "name": "Rock1",
-            "parentId": null,
+            "parentId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "tag": "None"
         },
         {
@@ -3974,7 +4036,7 @@
             ],
             "is_active": true,
             "name": "Rock7",
-            "parentId": null,
+            "parentId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "tag": "None"
         },
         {
@@ -4076,7 +4138,7 @@
             ],
             "is_active": true,
             "name": "Rock3",
-            "parentId": null,
+            "parentId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "tag": "None"
         },
         {
@@ -4178,7 +4240,7 @@
             ],
             "is_active": true,
             "name": "Rock4",
-            "parentId": null,
+            "parentId": "{9622C85D-E6F1-4D72-B02D-9802D1FD3495}",
             "tag": "None"
         },
         {

@@ -1,85 +1,85 @@
 {
-    "actors": [
+  "actors": [
+    {
+      "components": [
         {
-            "components": [
-                {
-                    "localObjectId": 2,
-                    "properties": {
-                        "name": "",
-                        "position": [
-                            0.0,
-                            0.0,
-                            0.0
-                        ],
-                        "rotation": [
-                            0.0,
-                            0.0,
-                            0.0,
-                            1.0
-                        ],
-                        "scale": [
-                            1.0,
-                            1.0,
-                            1.0
-                        ]
-                    },
-                    "type": "Transform"
-                },
-                {
-                    "localObjectId": 3,
-                    "properties": {
-                        "color": [
-                            0.1980693204904594,
-                            0.1980693204904594,
-                            0.1980693204904594,
-                            1.0
-                        ],
-                        "meshAssetId": "{B2C1C7D2-A905-4951-92EE-9D85CE3FA93C}",
-                        "name": "",
-                        "sortOrderInCanvas": 0,
-                        "visible": true,
-                        "castShadow": true
-                    },
-                    "type": "MeshRenderer"
-                },
-                {
-                    "localObjectId": 4,
-                    "properties": {
-                        "center": [
-                            0.0,
-                            0.0,
-                            0.0
-                        ],
-                        "isTrigger": false,
-                        "layer": 3,
-                        "name": "",
-                        "rotation": [
-                            0.0,
-                            0.0,
-                            0.0,
-                            1.0
-                        ],
-                        "scale": [
-                            1.100000023841858,
-                            1.100000023841858,
-                            1.100000023841858
-                        ],
-                        "type": 0
-                    },
-                    "type": "Collider"
-                }
+          "localObjectId": 2,
+          "properties": {
+            "name": "",
+            "position": [
+              0.0,
+              0.0,
+              0.0
             ],
-            "localObjectId": 1,
-            "parentLocalObjectId": null,
-            "properties": {
-                "is_active": true,
-                "name": "CubeFieldMesh",
-                "tag": "None"
-            }
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "type": "Transform"
+        },
+        {
+          "localObjectId": 3,
+          "properties": {
+            "castShadow": true,
+            "color": [
+              0.19806931912899017,
+              0.19806931912899017,
+              0.19806931912899017,
+              1.0
+            ],
+            "meshAssetId": "{B2C1C7D2-A905-4951-92EE-9D85CE3FA93C}",
+            "name": "",
+            "sortOrderInCanvas": 0,
+            "visible": true
+          },
+          "type": "MeshRenderer"
+        },
+        {
+          "localObjectId": 4,
+          "properties": {
+            "center": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "isTrigger": false,
+            "layer": 3,
+            "name": "",
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.100000023841858,
+              1.100000023841858,
+              1.100000023841858
+            ],
+            "type": 0
+          },
+          "type": "Collider"
         }
-    ],
-    "definitionRevision": "{4563C8C2-EEAF-4C97-916E-C8BC4469C41E}",
-    "nextLocalObjectId": 5,
-    "rootActorLocalObjectId": 1,
-    "version": 1
+      ],
+      "localObjectId": 1,
+      "parentLocalObjectId": null,
+      "properties": {
+        "is_active": true,
+        "name": "CubeFieldMesh",
+        "tag": "None"
+      }
+    }
+  ],
+  "definitionRevision": "{8BA675C5-61C7-4A5C-B05F-24E3A11BD5E1}",
+  "nextLocalObjectId": 6,
+  "rootActorLocalObjectId": 1,
+  "version": 1
 }

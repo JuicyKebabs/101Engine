@@ -11,7 +11,7 @@
 namespace rendering::assets
 {
 
-	inline constexpr std::size_t kMaxVertexBoneInfluences = 4;	// Maximum 4 bone influences per vertex is supported.
+inline constexpr std::size_t kMaxVertexBoneInfluences = 4;	// Maximum 4 bone influences per vertex is supported.
 
 struct SkinBone
 {
