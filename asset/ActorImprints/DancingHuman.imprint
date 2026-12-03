@@ -1,0 +1,111 @@
+{
+  "actors": [
+    {
+      "components": [
+        {
+          "localObjectId": 2,
+          "properties": {
+            "name": "",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "type": "Transform"
+        }
+      ],
+      "localObjectId": 1,
+      "parentLocalObjectId": null,
+      "properties": {
+        "is_active": true,
+        "name": "Root",
+        "tag": "None"
+      }
+    },
+    {
+      "components": [
+        {
+          "localObjectId": 4,
+          "properties": {
+            "name": "",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "scale": [
+              0.10000000149011612,
+              0.10000000149011612,
+              0.10000000149011612
+            ]
+          },
+          "type": "Transform"
+        },
+        {
+          "localObjectId": 5,
+          "properties": {
+            "castShadow": true,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "meshAssetId": "{0C6196F9-3DAD-45A5-AF04-A90CCC10801D}",
+            "name": "",
+            "sortOrderInCanvas": 0,
+            "visible": true
+          },
+          "type": "SkinnedMeshRenderer"
+        },
+        {
+          "localObjectId": 6,
+          "properties": {
+            "clips": {
+              "defaultSlotAlias": "Clip 1",
+              "slots": [
+                {
+                  "alias": "Clip 1",
+                  "clipAssetId": "{422839DC-7EE1-4467-91C2-53420FE6A31C}"
+                }
+              ]
+            },
+            "loop": true,
+            "playOnStart": true,
+            "playbackSpeed": 1.0
+          },
+          "type": "AnimationPlayer"
+        }
+      ],
+      "localObjectId": 3,
+      "parentLocalObjectId": 1,
+      "properties": {
+        "is_active": true,
+        "name": "Mesh",
+        "tag": "None"
+      }
+    }
+  ],
+  "definitionRevision": "{EB06C9BB-FFA2-44DE-AD5E-37AB8AB5CD09}",
+  "nextLocalObjectId": 7,
+  "rootActorLocalObjectId": 1,
+  "version": 1
+}

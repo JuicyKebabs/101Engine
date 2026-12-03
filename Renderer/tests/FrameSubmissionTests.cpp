@@ -3,6 +3,7 @@
 
 #include "Renderer/Renderer.h"
 #include "Renderer/Win32WindowOutputDesc.h"
+#include "BuiltinFullscreenVS.h"
 
 #include <Windows.h>
 #include <intrin.h>
@@ -308,6 +309,23 @@ struct TestWindow
 	}
 };
 
+void VerifyDxilShaderRegistration(rendering::Renderer& renderer)
+{
+	using namespace rendering;
+
+	ShaderDesc description;
+	description.stage = ShaderStage::Vertex;
+	description.bytecode = std::as_bytes(std::span{BuiltinFullscreenVS});
+
+	const auto registered = renderer.RegisterShader(description);
+	Check(registered.result);
+	Check(renderer.DestroyShader(registered.handle));
+
+	description.stage = ShaderStage::Pixel;
+	Require(!renderer.RegisterShader(description).result.IsSuccess(),
+			"A DXIL vertex shader was accepted as a pixel shader.");
+}
+
 void VerifyFrameSubmission()
 {
 	using namespace rendering;
@@ -329,6 +347,7 @@ void VerifyFrameSubmission()
 	Check(renderer.Initialize(configuration));
 	CheckSkipped(renderer);
 
+	VerifyDxilShaderRegistration(renderer);
 	VerifyStructuredBufferLifecycle(renderer);
 
 	Win32WindowOutputDesc outputDescription{};

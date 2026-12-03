@@ -1,0 +1,339 @@
+{
+    "actorImprintInstances": [
+        {
+            "actorGuids": [
+                {
+                    "actorGuid": "{1BA8FB64-1DD7-41B4-A2AC-DD6E7F1093C9}",
+                    "localObjectId": 1
+                },
+                {
+                    "actorGuid": "{BA43F610-41D5-46E8-8E9A-0E4FDE05227F}",
+                    "localObjectId": 3
+                }
+            ],
+            "assetGuid": "{ADD4E819-5E04-46A1-AD87-A7343108E674}",
+            "externalParentActorGuid": null,
+            "propertyOverrides": [
+                {
+                    "properties": {
+                        "/position": [
+                            10.0,
+                            5.0,
+                            -15.0
+                        ],
+                        "/rotation": [
+                            3.0908619663705394e-08,
+                            -0.7071068286895752,
+                            -0.7071067094802856,
+                            -3.0908616110991716e-08
+                        ]
+                    },
+                    "targetLocalObjectId": 4
+                }
+            ],
+            "rootActorGuid": "{1BA8FB64-1DD7-41B4-A2AC-DD6E7F1093C9}",
+            "sourceDefinitionRevision": "{EB06C9BB-FFA2-44DE-AD5E-37AB8AB5CD09}"
+        },
+        {
+            "actorGuids": [
+                {
+                    "actorGuid": "{59E5A8F4-2406-4586-B52D-E4A842335141}",
+                    "localObjectId": 1
+                },
+                {
+                    "actorGuid": "{3449BF52-5B8E-41F5-9B91-AAA268C72E63}",
+                    "localObjectId": 3
+                }
+            ],
+            "assetGuid": "{ADD4E819-5E04-46A1-AD87-A7343108E674}",
+            "externalParentActorGuid": null,
+            "propertyOverrides": [
+                {
+                    "properties": {
+                        "/position": [
+                            -20.0,
+                            5.0,
+                            -15.0
+                        ],
+                        "/rotation": [
+                            3.0908619663705394e-08,
+                            0.7071068286895752,
+                            0.7071067094802856,
+                            -3.0908616110991716e-08
+                        ]
+                    },
+                    "targetLocalObjectId": 2
+                }
+            ],
+            "rootActorGuid": "{59E5A8F4-2406-4586-B52D-E4A842335141}",
+            "sourceDefinitionRevision": "{EB06C9BB-FFA2-44DE-AD5E-37AB8AB5CD09}"
+        },
+        {
+            "actorGuids": [
+                {
+                    "actorGuid": "{69A8C0E4-54FC-4426-809F-8DE06EE425D2}",
+                    "localObjectId": 1
+                },
+                {
+                    "actorGuid": "{9B535624-585D-43A6-AF55-5D4BA2427B6B}",
+                    "localObjectId": 3
+                }
+            ],
+            "assetGuid": "{ADD4E819-5E04-46A1-AD87-A7343108E674}",
+            "externalParentActorGuid": null,
+            "propertyOverrides": [
+                {
+                    "properties": {
+                        "/position": [
+                            0.0,
+                            5.0,
+                            -15.0
+                        ],
+                        "/rotation": [
+                            -9.099629210140847e-07,
+                            -1.0,
+                            -9.099629210140847e-07,
+                            8.280325210219264e-13
+                        ]
+                    },
+                    "targetLocalObjectId": 2
+                },
+                {
+                    "properties": {
+                        "/position": [
+                            -4.547473508864641e-11,
+                            0.0,
+                            0.0
+                        ],
+                        "/rotation": [
+                            -0.7071068286895752,
+                            0.0,
+                            0.0,
+                            0.7071068286895752
+                        ]
+                    },
+                    "targetLocalObjectId": 4
+                }
+            ],
+            "rootActorGuid": "{69A8C0E4-54FC-4426-809F-8DE06EE425D2}",
+            "sourceDefinitionRevision": "{EB06C9BB-FFA2-44DE-AD5E-37AB8AB5CD09}"
+        },
+        {
+            "actorGuids": [
+                {
+                    "actorGuid": "{81CAC998-B7C3-4AA5-A53C-65CB1B432727}",
+                    "localObjectId": 1
+                },
+                {
+                    "actorGuid": "{F8E7CA84-7AB8-4D69-A079-3F301C7DCE3E}",
+                    "localObjectId": 3
+                }
+            ],
+            "assetGuid": "{ADD4E819-5E04-46A1-AD87-A7343108E674}",
+            "externalParentActorGuid": null,
+            "propertyOverrides": [
+                {
+                    "properties": {
+                        "/position": [
+                            20.0,
+                            5.0,
+                            -15.0
+                        ],
+                        "/rotation": [
+                            3.090861255827804e-08,
+                            0.7071065902709961,
+                            0.7071070671081543,
+                            -3.090863387456011e-08
+                        ]
+                    },
+                    "targetLocalObjectId": 2
+                }
+            ],
+            "rootActorGuid": "{81CAC998-B7C3-4AA5-A53C-65CB1B432727}",
+            "sourceDefinitionRevision": "{EB06C9BB-FFA2-44DE-AD5E-37AB8AB5CD09}"
+        },
+        {
+            "actorGuids": [
+                {
+                    "actorGuid": "{93373D27-8A39-42BF-83BB-DA2994338CE9}",
+                    "localObjectId": 1
+                },
+                {
+                    "actorGuid": "{0E6F6927-6813-4C15-85EE-52802438006C}",
+                    "localObjectId": 3
+                }
+            ],
+            "assetGuid": "{ADD4E819-5E04-46A1-AD87-A7343108E674}",
+            "externalParentActorGuid": null,
+            "propertyOverrides": [
+                {
+                    "properties": {
+                        "/rotation": [
+                            -4.371155881699451e-08,
+                            -1.0,
+                            9.099629210140847e-07,
+                            -1.8631233444921236e-07
+                        ]
+                    },
+                    "targetLocalObjectId": 2
+                },
+                {
+                    "properties": {
+                        "/position": [
+                            10.0,
+                            5.000036716461182,
+                            15.0
+                        ],
+                        "/rotation": [
+                            -0.7071068286895752,
+                            0.0,
+                            0.0,
+                            0.7071068286895752
+                        ]
+                    },
+                    "targetLocalObjectId": 4
+                }
+            ],
+            "rootActorGuid": "{93373D27-8A39-42BF-83BB-DA2994338CE9}",
+            "sourceDefinitionRevision": "{EB06C9BB-FFA2-44DE-AD5E-37AB8AB5CD09}"
+        }
+    ],
+    "actors": [
+        {
+            "actorId": "{53378E5E-0472-42D0-8602-B2F587D91F2B}",
+            "components": [
+                {
+                    "data": {
+                        "name": "",
+                        "position": [
+                            0.0,
+                            -13.7020902633667,
+                            0.0
+                        ],
+                        "rotation": [
+                            0.0,
+                            0.0,
+                            0.0,
+                            1.0
+                        ],
+                        "scale": [
+                            100.0,
+                            1.0,
+                            100.0
+                        ]
+                    },
+                    "type": "Transform"
+                },
+                {
+                    "data": {
+                        "castShadow": true,
+                        "color": [
+                            1.0,
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "meshAssetId": "{B2C1C7D2-A905-4951-92EE-9D85CE3FA93C}",
+                        "name": "",
+                        "sortOrderInCanvas": 0,
+                        "visible": true
+                    },
+                    "type": "MeshRenderer"
+                }
+            ],
+            "is_active": true,
+            "name": "Floor",
+            "parentId": null,
+            "tag": "None"
+        },
+        {
+            "actorId": "{7E3F6946-DA74-4E0D-89FE-223E7A449B48}",
+            "components": [
+                {
+                    "data": {
+                        "name": "Transform",
+                        "position": [
+                            -0.7247807383537292,
+                            -4.0120697021484375,
+                            -4.3398308753967285
+                        ],
+                        "rotation": [
+                            0.7071068286895752,
+                            0.0,
+                            0.0,
+                            0.7071068286895752
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ]
+                    },
+                    "type": "Transform"
+                },
+                {
+                    "data": {
+                        "followActorId": null,
+                        "followMode": 1,
+                        "lens": {
+                            "farZ": 1000.0,
+                            "fov": 1.72787606716156,
+                            "height": 1080.0,
+                            "nearZ": 0.10000000149011612,
+                            "projectionType": 0,
+                            "width": 1920.0
+                        },
+                        "name": "Camera",
+                        "pose": {
+                            "position": [
+                                -0.7247807383537292,
+                                -4.0120697021484375,
+                                -4.3398308753967285
+                            ],
+                            "rotation": [
+                                0.7071068286895752,
+                                0.0,
+                                0.0,
+                                0.7071068286895752
+                            ]
+                        },
+                        "rig": {
+                            "offsetPosition": [
+                                0.0,
+                                0.0,
+                                0.0
+                            ],
+                            "offsetRotation": [
+                                0.0,
+                                0.0,
+                                0.0,
+                                1.0
+                            ]
+                        },
+                        "rotationMode": 1,
+                        "targetActorId": null
+                    },
+                    "type": "Camera"
+                }
+            ],
+            "is_active": true,
+            "name": "DefaultCamera",
+            "parentId": null,
+            "tag": "MainCamera"
+        }
+    ],
+    "directional_light": {
+        "color": [
+            1.0,
+            1.0,
+            1.0
+        ],
+        "direction": [
+            0.0,
+            -1.0,
+            0.0
+        ],
+        "intensity": 1.0
+    },
+    "version": 4
+}

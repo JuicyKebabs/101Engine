@@ -123,6 +123,20 @@ Result Device::Initialize(const RendererConfiguration& configuration)
 		return MakeApiFailure("D3D12CreateDevice", hr);
 	}
 
+	D3D12_FEATURE_DATA_SHADER_MODEL shaderModel{};
+	shaderModel.HighestShaderModel = D3D_SHADER_MODEL_6_0;
+	hr = device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &shaderModel, sizeof(shaderModel));
+
+	if (FAILED(hr))
+	{
+		return MakeApiFailure("CheckFeatureSupport (Shader Model 6.0 required)", hr);
+	}
+
+	if (shaderModel.HighestShaderModel < D3D_SHADER_MODEL_6_0)
+	{
+		return {false, "Shader Model 6.0 is required by 101Renderer."};
+	}
+
 	// Move ownership of all created resources to member variables
 	m_factory = std::move(factory);
 	m_adapter = std::move(adapter);

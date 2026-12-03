@@ -4,11 +4,13 @@ DirectX 12を使用したゲームエンジンです。シーン編集用のEdit
 
 ## 必要な環境
 
-- Windowsの64ビット環境、DirectX 12に対応したGPU
+- Windowsの64ビット環境、DirectX 12 と Shader Model 6.0 に対応した GPU
 - Visual Studio 2026
   - 「C++によるデスクトップ開発」
-  - Windows SDK（シェーダーコンパイラの`fxc.exe`を含む）
+  - Windows SDK（x64 の DXC を含む。動作確認済みは `10.0.26100.0`）
   - C++ CMake tools for Windows（CMake 4.2以降）
+
+FXC 版から移行する場合は、新しいビルドディレクトリで再構成し、`.cso` を生成し直してください。配布時は、生成された `shaders` ディレクトリと `dxcompiler.dll` を実行ファイルの近くに配置します。
 
 外部ライブラリのヘッダーと必要なライブラリファイルは、`third_party`に同梱しています。
 
