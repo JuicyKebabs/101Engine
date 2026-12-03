@@ -25,6 +25,21 @@ add_subdirectory(Renderer)
 if(ENGINE101_BUILD_ENGINE OR ENGINE101_BUILD_RENDERER_SANDBOX)
     add_subdirectory(RendererAssets)
     include("${CMAKE_CURRENT_SOURCE_DIR}/FrameWork/cmake/FrameworkShaderAssets.cmake")
+
+    # Application executables share the per-configuration runtime directory.
+    if(ENGINE101_BUILD_ENGINE)
+        set(runtime_shader_directory "$<TARGET_FILE_DIR:101Game>/shaders")
+    else()
+        set(runtime_shader_directory "$<TARGET_FILE_DIR:RendererSandbox>/shaders")
+    endif()
+    add_custom_target(EngineShaderAssets
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${runtime_shader_directory}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_BINARY_DIR}/Renderer/shaders" "${runtime_shader_directory}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${FRAMEWORK_SKINNING_SHADER}" "${runtime_shader_directory}"
+        VERBATIM)
+    add_dependencies(EngineShaderAssets RendererShaderAssets FrameworkShaderAssets)
 endif()
 
 # Renderer専用実行環境

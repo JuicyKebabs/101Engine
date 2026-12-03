@@ -1,39 +1,20 @@
 // Missing project assets must still be visible even when no external file exists.
 // These registrations are private Renderer residents, never Scene-owned handles.
 #include "DrawSystem.h"
-#include "Failure.h"
+#include "BuiltinFallbackVS.h"
+#include "BuiltinFallbackPS.h"
 
 #include <array>
-#include <cstring>
-#include <d3dcompiler.h>
 
 namespace rendering::detail
 {
 
-Result DrawResources::RegisterBuiltinShader(const char* source, ShaderStage stage, ShaderHandle& handle)
+Result DrawResources::RegisterBuiltinShader(
+	std::span<const std::byte> bytecode, ShaderStage stage, ShaderHandle& handle)
 {
-	Microsoft::WRL::ComPtr<ID3DBlob> bytecode;
-	Microsoft::WRL::ComPtr<ID3DBlob> errors;
-	const char* profile = stage == ShaderStage::Vertex ? "vs_5_0" : "ps_5_0";
-	const HRESULT compiled = D3DCompile(source, std::strlen(source), "RendererBuiltin", nullptr, nullptr, "main",
-										profile, D3DCOMPILE_ENABLE_STRICTNESS, 0, &bytecode, &errors);
-
-	if (FAILED(compiled))
-	{
-		std::string message = "Cannot compile Renderer built-in Shader.";
-
-		if (errors)
-		{
-			message.append(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize());
-		}
-
-		return Fail(message);
-	}
-
 	ShaderDesc description;
 	description.stage = stage;
-	description.bytecode =
-		std::span(static_cast<const std::byte*>(bytecode->GetBufferPointer()), bytecode->GetBufferSize());
+	description.bytecode = bytecode;
 	ResourceRegistrationResult<ShaderHandle> registration = Register(description);
 
 	if (!registration.result.IsSuccess())
@@ -115,45 +96,9 @@ Result DrawResources::InitializeFallbacks()
 
 	fallbackTexture = textureRegistration.handle;
 
-	const char* vertexSource = R"(
-cbuffer RendererView : register(b1)
-{
-    row_major float4x4 view;
-    row_major float4x4 projection;
-    float4 cameraPosition;
-    row_major float4x4 shadowViewProjection;
-    float4 shadowInformation;
-};
-cbuffer RendererObject : register(b4)
-{
-    row_major float4x4 world;
-    row_major float4x4 normalMatrix;
-    float4 tint;
-};
-struct Output
-{
-    float4 position : SV_POSITION;
-    float2 uv : TEXCOORD0;
-};
-Output main(float3 position : POSITION, float2 uv : TEXCOORD0)
-{
-    Output output;
-    output.position = mul(mul(mul(float4(position, 1), world), view), projection);
-    output.uv = uv;
-    return output;
-}
-)";
-	const char* pixelSource = R"(
-Texture2D BaseTexture : register(t0);
-SamplerState LinearWrap : register(s0);
-float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
-{
-    return BaseTexture.Sample(LinearWrap, uv);
-}
-)";
-
 	ShaderHandle vertexShader;
-	Result prepared = RegisterBuiltinShader(vertexSource, ShaderStage::Vertex, vertexShader);
+	Result prepared = RegisterBuiltinShader(
+		std::as_bytes(std::span{BuiltinFallbackVS}), ShaderStage::Vertex, vertexShader);
 
 	if (!prepared.IsSuccess())
 	{
@@ -161,7 +106,8 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET
 	}
 
 	ShaderHandle pixelShader;
-	prepared = RegisterBuiltinShader(pixelSource, ShaderStage::Pixel, pixelShader);
+	prepared = RegisterBuiltinShader(
+		std::as_bytes(std::span{BuiltinFallbackPS}), ShaderStage::Pixel, pixelShader);
 
 	if (!prepared.IsSuccess())
 	{

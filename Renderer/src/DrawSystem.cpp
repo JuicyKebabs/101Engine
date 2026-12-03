@@ -2,14 +2,13 @@
 // Command preparation lives in DrawCommandPreparation.cpp; native PSO creation belongs to Backend.
 
 #include "DrawSystem.h"
+#include "Backend/ApiResult.h"
 #include "Backend/PipelineGpu.h"
 #include "Math/Finite.h"
 #include "Failure.h"
 
 #include <algorithm>
 #include <cmath>
-#include <d3dcompiler.h>
-#include <d3d12shader.h>
 #include <cctype>
 #include <memory>
 #include <type_traits>
@@ -77,21 +76,20 @@ Result ValidateShaderLink(const ShaderContent& vertex, const ShaderContent* pixe
 		return {};
 	}
 
-	// Use D3DReflect to obtain shader reflection interfaces for both vertex and pixel shaders.
 	Microsoft::WRL::ComPtr<ID3D12ShaderReflection> vertexReflection;
-	auto vsHr = D3DReflect(vertex.bytecode.data(), vertex.bytecode.size(), IID_PPV_ARGS(&vertexReflection));
+	const HRESULT vertexResult = CreateShaderReflection(vertex.bytecode, vertexReflection);
 
-	if (FAILED(vsHr))
+	if (FAILED(vertexResult))
 	{
-		return {false, "ValidateShaderLink: Vertex shader reflection failed."};
+		return backend::MakeApiFailure("ValidateShaderLink: CreateShaderReflection (vertex DXIL)", vertexResult);
 	}
 
 	Microsoft::WRL::ComPtr<ID3D12ShaderReflection> pixelReflection;
-	auto psHr = D3DReflect(pixel->bytecode.data(), pixel->bytecode.size(), IID_PPV_ARGS(&pixelReflection));
+	const HRESULT pixelResult = CreateShaderReflection(pixel->bytecode, pixelReflection);
 
-	if (FAILED(psHr))
+	if (FAILED(pixelResult))
 	{
-		return {false, "ValidateShaderLink: Pixel shader reflection failed."};
+		return backend::MakeApiFailure("ValidateShaderLink: CreateShaderReflection (pixel DXIL)", pixelResult);
 	}
 
 	// Retrieve the shader descriptions for both vertex and pixel shaders.

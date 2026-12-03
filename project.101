@@ -1,9 +1,9 @@
 {
   "editor": {
-    "startupSceneGuid": "{09DABD69-D660-4B0F-983D-61050CC9DFA8}"
+    "startupSceneGuid": "{59D4C2AE-4FB7-40BF-ABE3-AFC0741A1BE5}"
   },
   "game": {
-    "startupSceneGuid": "{2CCF25C5-41D2-4EC9-9C19-BEE2E8A6EB09}"
+    "startupSceneGuid": "{59D4C2AE-4FB7-40BF-ABE3-AFC0741A1BE5}"
   },
   "tags": [
     "Bullet",

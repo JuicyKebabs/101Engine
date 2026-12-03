@@ -1,5 +1,7 @@
 #include "SceneOutputResources.h"
-#include "BuiltinShaderSources.h"
+#include "BuiltinDisplayPS.h"
+#include "BuiltinFullscreenVS.h"
+#include "BuiltinMeshVS.h"
 #include "FrameRenderer.h"
 #include "Failure.h"
 
@@ -22,7 +24,8 @@ Result SceneOutputResources::Initialize(backend::Backend& backend, DrawResources
 	//----- Built-in Shaders and Pipelines ------
 
 	ShaderHandle fullscreenVertex;
-	result = draws.RegisterBuiltinShader(BuiltinFullscreenShader, ShaderStage::Vertex, fullscreenVertex);
+	result = draws.RegisterBuiltinShader(
+		std::as_bytes(std::span{BuiltinFullscreenVS}), ShaderStage::Vertex, fullscreenVertex);
 
 	if (!result.IsSuccess())
 	{
@@ -30,7 +33,8 @@ Result SceneOutputResources::Initialize(backend::Backend& backend, DrawResources
 	}
 
 	ShaderHandle displayPixel;
-	result = draws.RegisterBuiltinShader(BuiltinDisplayShader, ShaderStage::Pixel, displayPixel);
+	result = draws.RegisterBuiltinShader(
+		std::as_bytes(std::span{BuiltinDisplayPS}), ShaderStage::Pixel, displayPixel);
 
 	if (!result.IsSuccess())
 	{
@@ -52,7 +56,8 @@ Result SceneOutputResources::Initialize(backend::Backend& backend, DrawResources
 	m_displayPipeline = displayRegistration.handle;
 
 	ShaderHandle shadowVertex;
-	result = draws.RegisterBuiltinShader(BuiltinMeshShader, ShaderStage::Vertex, shadowVertex);
+	result = draws.RegisterBuiltinShader(
+		std::as_bytes(std::span{BuiltinMeshVS}), ShaderStage::Vertex, shadowVertex);
 
 	if (!result.IsSuccess())
 	{

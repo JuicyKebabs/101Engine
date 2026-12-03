@@ -1,10 +1,9 @@
 #include "ShaderData.h"
+#include "Backend/ApiResult.h"
 #include "ShaderCommonInputs.h"
 #include "Failure.h"
 
-#include <d3dcompiler.h>
-#include <d3d12shader.h>
-#include <wrl/client.h>
+#include <dxcapi.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -535,6 +534,24 @@ Result ReflectColorOutputs(ID3D12ShaderReflection& reflection, const D3D12_SHADE
 
 } // namespace
 
+HRESULT CreateShaderReflection(
+	std::span<const std::byte> bytecode,
+	Microsoft::WRL::ComPtr<ID3D12ShaderReflection>& reflection)
+{
+	Microsoft::WRL::ComPtr<IDxcUtils> utils;
+	const HRESULT created = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils));
+
+	if (FAILED(created))
+	{
+		return created;
+	}
+
+	DxcBuffer buffer{};
+	buffer.Ptr = bytecode.data();
+	buffer.Size = bytecode.size();
+	return utils->CreateReflection(&buffer, IID_PPV_ARGS(reflection.ReleaseAndGetAddressOf()));
+}
+
 Result ReflectShader(const ShaderDesc& desc, ShaderContent& output)
 {
 	if (desc.bytecode.empty())
@@ -551,11 +568,14 @@ Result ReflectShader(const ShaderDesc& desc, ShaderContent& output)
 	// Generate a shader reflection object from the compiled bytecode
 	//--------------------------------------------------------------------
 	Microsoft::WRL::ComPtr<ID3D12ShaderReflection> reflection;
-	HRESULT hr = D3DReflect(desc.bytecode.data(), desc.bytecode.size(), IID_PPV_ARGS(&reflection));
+	const HRESULT hr = CreateShaderReflection(desc.bytecode, reflection);
 
 	if (FAILED(hr))
 	{
-		return {false, "ReflectShader: D3DReflect failed."};
+		const char* operation = desc.stage == ShaderStage::Vertex
+			? "CreateShaderReflection (vertex DXIL)"
+			: "CreateShaderReflection (pixel DXIL)";
+		return backend::MakeApiFailure(operation, hr);
 	}
 
 	// Get the reflected shader description
@@ -573,9 +593,9 @@ Result ReflectShader(const ShaderDesc& desc, ShaderContent& output)
 		return {false, "ReflectShader: shader stage mismatch."};
 	}
 
-	if (D3D12_SHVER_GET_MAJOR(shader.Version) != 5 || D3D12_SHVER_GET_MINOR(shader.Version) != 0)
+	if (D3D12_SHVER_GET_MAJOR(shader.Version) != 6 || D3D12_SHVER_GET_MINOR(shader.Version) != 0)
 	{
-		return {false, "ReflectShader: shader version is not 5.0."};
+		return {false, "ReflectShader: shader version is not 6.0."};
 	}
 
 	ShaderContent candidate; // Temporal storage. Copied to output only if successful.

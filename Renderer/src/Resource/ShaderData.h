@@ -1,5 +1,9 @@
 #pragma once
 
+#include <d3d12shader.h>
+#include <wrl/client.h>
+
+#include <span>
 #include <string_view>
 
 #include "Renderer/DrawTypes.h"
@@ -21,6 +25,10 @@ struct ShaderContent
 	std::vector<std::byte> bytecode; // Compiled shader bytecode.
 	ShaderMetadata metadata;         // Metadata describing the shader's resources, constants, and inputs.
 };
+
+HRESULT CreateShaderReflection(
+	std::span<const std::byte> bytecode,
+	Microsoft::WRL::ComPtr<ID3D12ShaderReflection>& reflection);
 
 // Construct ShaderContent by reflecting the given shader bytecode and populating the metadata.
 Result ReflectShader(const ShaderDesc& desc, ShaderContent& output);

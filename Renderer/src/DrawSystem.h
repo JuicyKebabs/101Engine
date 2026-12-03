@@ -114,7 +114,7 @@ public:
 	TextureHandle fallbackTexture;
 	MaterialHandle fallbackMaterial;
 
-	Result RegisterBuiltinShader(const char* source, ShaderStage stage, ShaderHandle& handle);
+	Result RegisterBuiltinShader(std::span<const std::byte> bytecode, ShaderStage stage, ShaderHandle& handle);
 
 	//------------------------------------------------------
 	// Resource registration.

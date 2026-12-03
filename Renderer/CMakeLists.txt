@@ -1,3 +1,6 @@
+include(cmake/ShaderCompiler.cmake)
+renderer_find_dxc()
+
 add_library(101Renderer SHARED
     src/Renderer.cpp
     src/Backend/ApiResult.cpp
@@ -38,6 +41,9 @@ add_library(101Renderer SHARED
     src/Resource/TextureReadbackRegistry.cpp
 )
 
+target_compile_features(101Renderer PUBLIC cxx_std_20)
+target_compile_options(101Renderer PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
+
 # ディレクトリのインクルード
 target_include_directories(101Renderer
     # 自身と利用側に利用経路を公開
@@ -63,78 +69,81 @@ target_link_libraries(101Renderer
         d3d12
         dxgi
         dxguid
-        d3dcompiler
+        Renderer::DxCompiler
 )
+
+# Stage the Renderer DLL dependency alongside the Renderer binary.
+add_custom_target(RendererDxcRuntime
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:101Renderer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:Renderer::DxCompiler>" "$<TARGET_FILE_DIR:101Renderer>"
+    VERBATIM)
+add_dependencies(101Renderer RendererDxcRuntime)
 
 if(BUILD_TESTING)
     add_executable(RendererFrameSubmissionTests tests/FrameSubmissionTests.cpp)
     target_compile_definitions(RendererFrameSubmissionTests PRIVATE NOMINMAX)
     target_link_libraries(RendererFrameSubmissionTests PRIVATE 101Renderer user32)
+    target_include_directories(RendererFrameSubmissionTests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     add_test(NAME Renderer.FrameSubmission COMMAND RendererFrameSubmissionTests)
 endif()
 
 
-# Shader compilation is an external build step, available with Engine disabled.
-file(GLOB RENDERER_SDK_BIN_DIRS "C:/Program Files (x86)/Windows Kits/10/bin/*/x64")
-list(SORT RENDERER_SDK_BIN_DIRS COMPARE NATURAL ORDER DESCENDING)
-
-find_program(
-    RENDERER_FXC fxc.exe PATHS
-    ${RENDERER_SDK_BIN_DIRS}
-    "$ENV{WindowsSdkDir}/bin/$ENV{WindowsSDKVersion}/x64")
-
-if(NOT RENDERER_FXC)
-    message(FATAL_ERROR "FXC is required to compile Renderer shader assets")
-endif()
-
 set(RENDERER_SHADER_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shaders")
-set(RENDERER_SHADER_OUTPUTS "")
+set(RENDERER_GENERATED_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(RENDERER_SHADER_INPUTS
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/Common.hlsli"
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/MaterialParams.hlsli"
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/DisplayTransform.hlsli")
+set(RENDERER_BUILTIN_SHADER_OUTPUTS)
+set(RENDERER_SHADER_OUTPUTS)
 
-foreach(RENDERER_SHADER MeshVS FullscreenVS ColorPS TexturePS ExtraPS LitPS DisplayPS)
-    if(RENDERER_SHADER STREQUAL "MeshVS" OR RENDERER_SHADER STREQUAL "FullscreenVS")
-        set(RENDERER_SHADER_PROFILE vs_5_0)
+foreach(shader IN ITEMS MeshVS FullscreenVS ColorPS TexturePS ExtraPS LitPS DisplayPS)
+    if(shader MATCHES "VS$")
+        set(profile vs_6_0)
     else()
-        set(RENDERER_SHADER_PROFILE ps_5_0)
+        set(profile ps_6_0)
     endif()
 
-    set(RENDERER_SHADER_OUTPUT "${RENDERER_SHADER_DIRECTORY}/${RENDERER_SHADER}.cso")
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.hlsl")
+    set(output "${RENDERER_SHADER_DIRECTORY}/${shader}.cso")
+    set(header_options)
+    if(shader MATCHES "^(MeshVS|FullscreenVS|DisplayPS)$")
+        set(header "${RENDERER_GENERATED_DIRECTORY}/Builtin${shader}.h")
+        set(header_options HEADER "${header}" SYMBOL "Builtin${shader}")
+        list(APPEND RENDERER_BUILTIN_SHADER_OUTPUTS "${output}" "${header}")
+    else()
+        list(APPEND RENDERER_SHADER_OUTPUTS "${output}")
+    endif()
 
-    add_custom_command(
-        OUTPUT "${RENDERER_SHADER_OUTPUT}"
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${RENDERER_SHADER_DIRECTORY}"
-        COMMAND "${RENDERER_FXC}" /nologo /T ${RENDERER_SHADER_PROFILE} /E main /Fo "${RENDERER_SHADER_OUTPUT}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${RENDERER_SHADER}.hlsl"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${RENDERER_SHADER}.hlsl" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/Common.hlsli" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/DisplayTransform.hlsli" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/MaterialParams.hlsli"
-        VERBATIM)
-
-    list(APPEND RENDERER_SHADER_OUTPUTS "${RENDERER_SHADER_OUTPUT}")
-    
+    renderer_compile_shader("${output}" "${source}" "${profile}" main 2018
+        ${header_options} DEPENDS ${RENDERER_SHADER_INPUTS})
 endforeach()
 
+foreach(shader IN ITEMS FallbackVS FallbackPS)
+    if(shader STREQUAL "FallbackVS")
+        set(profile vs_6_0)
+    else()
+        set(profile ps_6_0)
+    endif()
+
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.hlsl")
+    set(output "${RENDERER_GENERATED_DIRECTORY}/${shader}.cso")
+    set(header "${RENDERER_GENERATED_DIRECTORY}/Builtin${shader}.h")
+    renderer_compile_shader("${output}" "${source}" "${profile}" main 2018
+        HEADER "${header}" SYMBOL "Builtin${shader}")
+    list(APPEND RENDERER_BUILTIN_SHADER_OUTPUTS "${output}" "${header}")
+endforeach()
+
+add_custom_target(RendererBuiltinShaders DEPENDS ${RENDERER_BUILTIN_SHADER_OUTPUTS})
+add_dependencies(101Renderer RendererBuiltinShaders)
+
 add_custom_target(RendererShaderAssets DEPENDS ${RENDERER_SHADER_OUTPUTS})
+add_dependencies(RendererShaderAssets RendererBuiltinShaders)
+
 if(BUILD_TESTING)
     add_executable(RendererGeometryDataTests tests/GeometryDataTests.cpp)
     target_compile_definitions(RendererGeometryDataTests PRIVATE NOMINMAX)
     target_link_libraries(RendererGeometryDataTests PRIVATE 101Renderer)
     add_test(NAME Renderer.GeometryData COMMAND RendererGeometryDataTests)
 endif()
-
-# Embed the private GPU programs so Renderer initialization has no asset path.
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/Common.hlsli" COMMON)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/MaterialParams.hlsli" MATERIAL_PARAMS)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/MeshVS.hlsl" BUILTIN_MESH)
-string(REPLACE "#include \"Common.hlsli\"" "${COMMON}" BUILTIN_MESH "${BUILTIN_MESH}")
-string(REPLACE "#include \"MaterialParams.hlsli\"" "${MATERIAL_PARAMS}" BUILTIN_MESH "${BUILTIN_MESH}")
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/FullscreenVS.hlsl" BUILTIN_FULLSCREEN)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/DisplayTransform.hlsli" DISPLAY_FUNCTIONS)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/DisplayPS.hlsl" BUILTIN_DISPLAY)
-string(REPLACE "#include \"DisplayTransform.hlsli\"" "${DISPLAY_FUNCTIONS}" BUILTIN_DISPLAY "${BUILTIN_DISPLAY}")
-
-configure_file(src/BuiltinShaderSources.h.in generated/BuiltinShaderSources.h @ONLY)
-
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    shaders/Common.hlsli
-    shaders/MaterialParams.hlsli
-    shaders/MeshVS.hlsl
-    shaders/FullscreenVS.hlsl
-    shaders/DisplayTransform.hlsli
-    shaders/DisplayPS.hlsl)
