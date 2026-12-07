@@ -40,12 +40,12 @@ struct DrawPacket
 	ID3D12RootSignature* root = nullptr;
 	ID3D12DescriptorHeap* heap = nullptr;
 
-	D3D12_VERTEX_BUFFER_VIEW vertices{};
-	D3D12_VERTEX_BUFFER_VIEW skinVertices{};
+	std::vector<D3D12_VERTEX_BUFFER_VIEW> vertexViews;
+	UINT vertexCount = 0;
 	D3D12_INDEX_BUFFER_VIEW indices{};
 
 	DrawKind kind = DrawKind::Vertices;
-	UINT count = 0;	// Number of vertices or indices to draw.
+	UINT count = 0;
 	UINT first = 0;
 	INT baseVertex = 0;
 	bool requiresVertexBuffer = true;

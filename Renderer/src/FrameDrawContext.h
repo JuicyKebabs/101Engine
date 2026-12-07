@@ -1,7 +1,3 @@
-// One Render-long borrowed gateway to frame data, registries, Graph bindings and Backend.
-// Original Object indices are stable throughout declaration and recording.
-// Current View information is a short recording context, not a shared mutable Camera resource.
-
 #pragma once
 
 #include "DrawSystem.h"
@@ -105,7 +101,7 @@ public:
 		std::uint64_t& descriptors);
 
 	Result ResolveSample(
-		const MaterialDesc& material,
+		std::span<const MaterialParameter> parameters,
 		const ShaderResourceBinding& requirement,
 		SampledTexture& sample,
 		const PassRecordingInputs& pass);

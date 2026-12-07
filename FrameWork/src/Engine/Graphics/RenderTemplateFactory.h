@@ -37,6 +37,7 @@ struct SubmeshRenderTemplate
 {
 	MeshDesc meshDesc;
 	ComponentMaterialState materialDesc;
+	rendering::ShaderMaterialDesc shaderMaterial;
 	Matrix4x4 localToModel = Matrix4x4::Identity();
 };
 

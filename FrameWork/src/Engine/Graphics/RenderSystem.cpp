@@ -213,6 +213,14 @@ rendering::Result RenderSystem::AppendFrame(
 	}
 
 	m_records.clear();
+
+	const auto* meshShaders = context->pRenderAssets ? &context->pRenderAssets->MeshShaders() : nullptr;
+
+	if (meshShaders)
+	{
+		frame.shadowPassShader = meshShaders->shadow;
+	}
+
 	const bool canvasPreview = policy.canvasPreview || policy.canvasViewRoot;
 	Matrix4x4 worldToCanvas = Matrix4x4::Identity();
 
@@ -341,6 +349,12 @@ rendering::Result RenderSystem::AppendFrame(
 		sceneView.projection = camera->projMatrix;
 		sceneView.cameraPosition = camera->position;
 		sceneView.exposure = 1.0f; // Default exposure; make it editable in the future.
+
+		if (meshShaders)
+		{
+			sceneView.drawSettings.passShader = meshShaders->forward;
+		}
+
 		frame.views.push_back(sceneView);
 
 		// Set the directional light for the scene view if it is enabled.
@@ -367,6 +381,11 @@ rendering::Result RenderSystem::AppendFrame(
 	overlay.id = overlayViewId;
 	overlay.kind = rendering::ViewKind::Overlay;
 	overlay.output = output;
+
+	if (meshShaders)
+	{
+		overlay.drawSettings.passShader = meshShaders->forward;
+	}
 
 	if (canvasPreview && camera)
 	{// For Canvas preview, use the camera's view and projection matrices for the overlay view.
@@ -399,7 +418,6 @@ rendering::Result RenderSystem::AppendFrame(
 	const auto append = [&](
 		rendering::RenderObject object,
 		const SubmissionSource& source,
-		const ComponentMaterialState& material,
 		bool alphaMask,
 		bool skinned)
 	{
@@ -409,7 +427,6 @@ rendering::Result RenderSystem::AppendFrame(
 		ExtractedObjectRecord record;
 		record.objectIndex = frame.objects.size();
 		record.actorGuid = source.component->GetOwner()->GetGuid();
-		record.material = &material;
 		record.alphaMask = alphaMask;
 		record.skinned = skinned;
 		record.viewId = source.screen ? overlayViewId : sceneViewId;
@@ -418,24 +435,38 @@ rendering::Result RenderSystem::AppendFrame(
 		m_records.push_back(record);
 	};
 
-	// Lambda function to append a MeshRenderer submission to the frame.
+	// Static and skinned submissions share the same object construction.
 	const auto appendMesh = [&](
 		const SubmissionSource& source,
 		const SubmeshRenderTemplate& renderTemplate,
 		const Matrix4x4& actorWorld,
-		bool skinned)
+		rendering::BufferHandle paletteBuffer)
 		{
 			rendering::RenderObject object;
 			object.geometry = renderTemplate.meshDesc.meshHandle;
-			object.material = renderTemplate.materialDesc.handle;
+			object.materialBinding.handle = renderTemplate.materialDesc.handle;
 			object.world = renderTemplate.localToModel * actorWorld * worldToCanvas;
 			object.tint = source.component->GetColor();
 			object.castShadow = source.component->GetCastShadow() && !source.screen;
 			object.drawRange.first = renderTemplate.meshDesc.startIndex;
 			object.drawRange.baseVertex = renderTemplate.meshDesc.baseVertex;
 			
-			// Bounds are available set for static meshes currently.....
-			if (!skinned)
+			const bool skinned = paletteBuffer != rendering::BufferHandle{};
+
+			if (meshShaders)
+			{
+				object.vertexFactoryBinding.handle = skinned ? meshShaders->skinnedMesh : meshShaders->staticMesh;
+			}
+			if (skinned)
+			{// For skinned meshes, override the bone palette parameter with the current palette buffer.
+				rendering::MaterialParameter palette;
+				palette.name = "gBoneMatrices";
+				palette.value = paletteBuffer;
+				object.vertexFactoryBinding.overrides.push_back(palette);
+			}
+
+			// Only static meshes have a bound covering their submitted vertices here.
+			if (!skinned && renderTemplate.meshDesc.boundsRevision != 0)
 			{
 				SetWorldBounds(
 					object,
@@ -445,7 +476,7 @@ rendering::Result RenderSystem::AppendFrame(
 					object.world);
 			}
 
-			append(std::move(object), source, renderTemplate.materialDesc, false, skinned);
+			append(std::move(object), source, false, skinned);
 		};
 
 	CameraInfo emptyCamera;
@@ -461,7 +492,8 @@ rendering::Result RenderSystem::AppendFrame(
 
 			for (const auto& renderTemplate : renderer->GetRenderTemplates())
 			{
-				appendMesh(source, renderTemplate, proxy.common.worldMatrix, false);
+				const rendering::BufferHandle noPalette;
+				appendMesh(source, renderTemplate, proxy.common.worldMatrix, noPalette);
 			}
 
 			continue;
@@ -501,7 +533,7 @@ rendering::Result RenderSystem::AppendFrame(
 					}
 				}
 
-				appendMesh(source, submesh.renderTemplate, actorWorld, skinned);
+				appendMesh(source, submesh.renderTemplate, actorWorld, submesh.paletteBuffer);
 			}
 
 			continue;
@@ -524,7 +556,7 @@ rendering::Result RenderSystem::AppendFrame(
 
 			rendering::RenderObject object;
 			object.geometry = context->pRenderAssets->Quad();	// Use built-in quad geometry for SpriteRenderer and UIRenderer.
-			object.material = material.handle;
+			object.materialBinding.handle = material.handle;
 			object.world = world;
 			object.tint = common.color;
 			object.billboard = billboard;
@@ -536,7 +568,7 @@ rendering::Result RenderSystem::AppendFrame(
 				rendering::GeometryData snapshot;
 				const auto queried = context->pRenderer->GetGeometryData(object.geometry, snapshot);
 
-				if (queried.IsSuccess())
+				if (queried.IsSuccess() && snapshot.hasBounds)
 				{
 					const Vector4 local = LocalQuadTransform(material);
 					Vector3 center = snapshot.boundsCenter;
@@ -554,7 +586,7 @@ rendering::Result RenderSystem::AppendFrame(
 			}
 
 			// Append the configured RenderObject to the frame.
-			append(std::move(object), source, material, true, false);
+			append(std::move(object), source, true, false);
 		};
 
 		if (source.kind == SourceKind::Sprite)

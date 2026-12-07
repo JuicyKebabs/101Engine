@@ -65,13 +65,6 @@ private:
 		rendering::DepthMode depth,
 		rendering::FillMode fill);
 
-	rendering::Result AppendMaskMaterial(
-		const rendering::MaterialDesc& source,
-		bool alphaMask,
-		bool  skinned,
-		std::size_t slot,
-		rendering::MaterialHandle& output);
-
 	void AppendColliderObject(
 		rendering::FrameRenderData& frame,
 		rendering::AuxiliaryPass& pass,
@@ -91,10 +84,8 @@ private:
 	std::array<rendering::PipelineHandle, 4> m_pipelines{};
 	rendering::PipelineHandle m_skinnedMaskPipeline;
 	std::array<rendering::GeometryHandle, 3> m_debugGeometry{};
-	std::vector<rendering::MaterialHandle> m_maskMaterials;
 	std::array<rendering::ShaderHandle, 3> m_pickingShaders{};
 	std::array<rendering::PipelineHandle, 3> m_pickingPipelines{};
-	std::vector<rendering::MaterialHandle> m_pickingMaterials;
 
 	rendering::MaterialHandle m_outlineMaterial;
 	rendering::MaterialHandle m_colliderMaterial;

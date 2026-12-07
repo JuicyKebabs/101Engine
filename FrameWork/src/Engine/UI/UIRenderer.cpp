@@ -278,7 +278,6 @@ bool UIRenderer::SynchronizeRenderResources()
 		centerPivot.x = 0.5f;
 		centerPivot.y = 0.5f;
 		auto description = context->pRenderAssets->MakeMaterial(
-			false,
 			screen,
 			material.textureHandle,
 			m_uvScale,
@@ -286,6 +285,7 @@ bool UIRenderer::SynchronizeRenderResources()
 			centerPivot,
 			m_flipX,
 			m_flipY);
+
 		const auto updated = context->pRenderer->UpdateMaterial(material.handle, description);
 
 		if (!updated.IsSuccess())

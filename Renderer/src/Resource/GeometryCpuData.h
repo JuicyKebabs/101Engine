@@ -13,10 +13,17 @@
 namespace rendering::detail
 {
 
+struct VertexStreamData
+{
+	std::uint32_t slot = 0;
+	std::uint32_t stride = 0;
+	std::vector<std::byte> bytes;
+};
+
 struct GeometryCpuData
 {
-	std::vector<MeshVertex> vertices;
-	std::vector<SkinVertex> skinVertices;
+	std::uint32_t vertexCount = 0;
+	std::vector<VertexStreamData> streams;
 	std::vector<uint32_t> indices;
 	PrimitiveTopology topology = PrimitiveTopology::TriangleList;
 
@@ -24,6 +31,7 @@ struct GeometryCpuData
 	// the registry, so Bounds and Revision can never describe different contents.
 	Vector3 boundsCenter;
 	float boundsRadius = 0;
+	bool hasBounds = false;
 };
 
 [[nodiscard]]

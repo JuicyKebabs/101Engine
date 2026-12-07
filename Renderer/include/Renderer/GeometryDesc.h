@@ -4,7 +4,8 @@
 
 #include <cstdint>
 #include <span>
-#include <array>
+#include <cstddef>
+#include <vector>
 
 //------------------------------------------------------------------------
 // Geometry description
@@ -28,10 +29,14 @@ struct MeshVertex
 	Vector4 color{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
-struct SkinVertex
+inline constexpr std::uint32_t kMaxVertexStreams = 32;
+inline constexpr std::uint32_t kMaxVertexStride = 2048;
+
+struct VertexStreamDesc
 {
-	std::array<std::uint32_t, 4> boneIndices{};
-	std::array<float, 4> boneWeights{};
+	std::uint32_t slot = 0;
+	std::uint32_t stride = 0;
+	std::span<const std::byte> bytes;
 };
 
 struct GeometryDesc
@@ -39,7 +44,9 @@ struct GeometryDesc
 	std::span<const MeshVertex> vertices;
 	std::span<const uint32_t> indices;
 	PrimitiveTopology topology = PrimitiveTopology::TriangleList;
-	std::span<const SkinVertex> skinVertices{};
+
+	// Typed vertices supply slot 0 when present. Raw streams may also supply slot 0.
+	std::span<VertexStreamDesc> streams;
 };
 
 }

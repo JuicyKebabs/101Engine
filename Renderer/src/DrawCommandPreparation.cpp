@@ -163,6 +163,7 @@ Result DrawResources::PrepareConstantBindings(
 
 	std::array<float, 4> frameConstants{};
 	frameConstants[0] = frame.time;
+
 	Vector4 passConstants;
 	passConstants.x = 1;
 	passConstants.y = 1;
@@ -176,7 +177,7 @@ Result DrawResources::PrepareConstantBindings(
 		return std::as_bytes(values);
 	};
 
-	std::vector<std::byte> materialConstants;
+	std::vector<std::byte> drawConstants;
 	UINT rootIndex = 0;
 
 	for (const auto& buffer : inputs.pipeline->layout.constants)
@@ -203,14 +204,14 @@ Result DrawResources::PrepareConstantBindings(
 
 		case 5:
 		{
-			Result result = PackMaterial(buffer, inputs.material->desc, materialConstants);
+			Result result = PackDrawConstants(buffer, inputs.parameters, drawConstants);
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			constantBytes = materialConstants;
+			constantBytes = drawConstants;
 			break;
 		}
 		default:
@@ -278,7 +279,7 @@ Result DrawResources::PrepareSrvBindings(
 		{
 			const backend::StructuredBufferGpuData* gpuData = nullptr;
 
-			Result resolved = ResolveStructuredBuffer(inputs.material->desc, requirement, gpuData);
+			Result resolved = ResolveStructuredBuffer(inputs.parameters, requirement, gpuData);
 		
 			if (!resolved.IsSuccess())
 			{
@@ -307,7 +308,7 @@ Result DrawResources::PrepareSrvBindings(
 		//-------------------------------------------------
 		// Sampling texture kinds are resolved to the same owner that declaration imported.
 		SampledTexture sampled;
-		Result resolved = drawContext.ResolveSample(inputs.material->desc, requirement, sampled, pass);
+		Result resolved = drawContext.ResolveSample(inputs.parameters, requirement, sampled, pass);
 
 		if (!resolved.IsSuccess())
 		{
@@ -443,8 +444,8 @@ Result DrawResources::PrepareCommands(
 		}
 		else
 		{// Non-procedural draws.
-			command.m_packet.vertices = inputs.geometry->gpuData->vertexView;
-			command.m_packet.skinVertices = inputs.geometry->gpuData->skinVertexView;
+			command.m_packet.vertexViews = inputs.geometry->gpuData->vertexViews;
+			command.m_packet.vertexCount = inputs.geometry->gpuData->vertexCount;
 			command.m_packet.indices = inputs.geometry->gpuData->indexView;
 
 			const bool indexed = inputs.geometry->gpuData->indexCount != 0;

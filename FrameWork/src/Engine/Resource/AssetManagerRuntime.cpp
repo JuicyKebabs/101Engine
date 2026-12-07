@@ -247,7 +247,8 @@ public:
 
 			if (mesh.valid)
 			{
-				const rendering::GeometryDesc description = mesh.Description();
+				rendering::VertexStreamDesc skinStream;
+				const rendering::GeometryDesc description = mesh.Description(skinStream);
 				geometry.geometry = RegisterGeometry(description);
 			}
 
@@ -296,7 +297,8 @@ public:
 		return result;
 	}
 
-	rendering::MaterialHandle Material(const rendering::MaterialDesc& description)
+	template<class Description>
+	rendering::MaterialHandle Material(const Description & description)
 	{
 		rendering::MaterialHandle unavailable;
 
@@ -588,6 +590,14 @@ rendering::TextureHandle AssetManager::GetTextureHandle(SceneBase& scene, const 
 }
 
 rendering::MaterialHandle AssetManager::RegisterSceneMaterial(SceneBase& scene, const rendering::MaterialDesc& description)
+{
+	AcquisitionBatch batch(*this, scene);
+	const rendering::MaterialHandle handle = batch.Material(description);
+	batch.Commit();
+	return handle;
+}
+
+rendering::MaterialHandle AssetManager::RegisterSceneMaterial(SceneBase& scene, const rendering::ShaderMaterialDesc& description)
 {
 	AcquisitionBatch batch(*this, scene);
 	const rendering::MaterialHandle handle = batch.Material(description);

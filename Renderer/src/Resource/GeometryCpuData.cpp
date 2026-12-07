@@ -18,7 +18,7 @@ namespace
 // A conservative sphere around the local-space AABB also encloses every
 // indexed/unindexed vertex. Use double intermediates to avoid float addition
 // overflow when individually finite positions are close to FLT_MAX.
-Result CalculateBounds(GeometryCpuData& data)
+Result CalculateBounds(std::span<const MeshVertex> vertices, GeometryCpuData& data)
 {
 	//---------------------------------------------------------------
 	// 1. Calculate min and max values for each axis.
@@ -28,7 +28,7 @@ Result CalculateBounds(GeometryCpuData& data)
 	minimum.fill((std::numeric_limits<double>::max)());
 	maximum.fill((std::numeric_limits<double>::lowest)());
 
-	for (const MeshVertex& vertex : data.vertices)
+	for (const MeshVertex& vertex : vertices)
 	{
 		const std::array<double, 3> position{ vertex.position.x, vertex.position.y, vertex.position.z };
 
@@ -52,7 +52,7 @@ Result CalculateBounds(GeometryCpuData& data)
 	//---------------------------------------------------------------
 	double radius = 0;
 
-	for (const MeshVertex& vertex : data.vertices)
+	for (const MeshVertex& vertex : vertices)
 	{
 		const double horizontal = static_cast<double>(vertex.position.x) - center.x;
 		const double vertical = static_cast<double>(vertex.position.y) - center.y;
@@ -85,19 +85,16 @@ Result CalculateBounds(GeometryCpuData& data)
 
 	data.boundsCenter = center;
 	data.boundsRadius = roundedRadius;
+	data.hasBounds = true;
+
 	return {};
 }
 
-Result ValidateGeometryDesc(const GeometryDesc& desc)
+Result ValidateGeometryDesc(const GeometryDesc& desc, std::size_t& vertexCount)
 {
 	if (desc.topology != PrimitiveTopology::TriangleList)
 	{
 		return { false, "Unsupported primitive topology." };
-	}
-
-	if (desc.vertices.empty())
-	{
-		return { false, "Vertex array is empty." };
 	}
 
 	// One 32-bit-sized view per vertex / index buffer.
@@ -113,27 +110,42 @@ Result ValidateGeometryDesc(const GeometryDesc& desc)
 		return { false, "Index array is too large." };
 	}
 
-	if (!desc.skinVertices.empty() && desc.skinVertices.size() != desc.vertices.size())
-	{
-		return { false, "Skin vertex count must match the Geometry vertex count." };
-	}
+	// Validate the vertex streams for slot uniqueness, stride, and size.
+	vertexCount = desc.vertices.size();
+	std::array<bool, kMaxVertexStreams> occupied{};
+	occupied[0] = !desc.vertices.empty();
 
-	if (desc.skinVertices.size() > maxBufferBytes / sizeof(SkinVertex))
+	for (const VertexStreamDesc& stream : desc.streams)
 	{
-		return { false, "Skin vertex array is too large." };
-	}
-
-	for (const auto& skinVertex : desc.skinVertices)
-	{
-		for (float weight : skinVertex.boneWeights)
+		if (stream.slot >= occupied.size() || occupied[stream.slot])
 		{
-			if (!std::isfinite(weight) || weight < 0.0f)
-			{
-				return { false, "Geometry has an invalid skin weight." };
-			}
+			return { false, "Geometry vertex stream slot is out of range or duplicated." };
 		}
+
+		const bool validStride = stream.stride > 0 && stream.stride <= kMaxVertexStride;
+
+		if (!validStride || stream.bytes.empty() || stream.bytes.size() > maxBufferBytes)
+		{
+			return { false, "Geometry vertex stream has an invalid size or stride." };
+		}
+
+		const std::size_t streamCount = stream.bytes.size() / stream.stride;
+
+		if (stream.bytes.size() % stream.stride != 0 || (vertexCount != 0 && vertexCount != streamCount))
+		{
+			return { false, "Geometry vertex stream size is not a multiple of its stride or does not match the vertex count." };
+		}
+
+		occupied[stream.slot] = true;
+		vertexCount = streamCount;
 	}
 
+	if (vertexCount == 0)
+	{
+		return { false, "Geometry must have at least one vertex." };
+	}
+
+	// Validate that all vertex attributes are finite and that indices are within range.
 	for (const auto& vertex : desc.vertices)
 	{
 		const float values[]{
@@ -155,7 +167,7 @@ Result ValidateGeometryDesc(const GeometryDesc& desc)
 
 	for (const std::uint32_t index : desc.indices)
 	{
-		if (index >= desc.vertices.size())
+		if (index >= vertexCount)
 		{
 			return { false, "Geometry index is out of range." };
 		}
@@ -168,7 +180,8 @@ Result ValidateGeometryDesc(const GeometryDesc& desc)
 
 Result CopyGeometryCpuData(const GeometryDesc& desc, GeometryCpuData& output)
 {
-	Result validation = ValidateGeometryDesc(desc);
+	std::size_t vertexCount = 0;
+	Result validation = ValidateGeometryDesc(desc, vertexCount);
 
 	if (!validation.IsSuccess())
 	{
@@ -179,28 +192,48 @@ Result CopyGeometryCpuData(const GeometryDesc& desc, GeometryCpuData& output)
 	{
 		GeometryCpuData copied;
 		copied.topology = desc.topology;
-		copied.vertices.assign(desc.vertices.begin(), desc.vertices.end());
-		copied.skinVertices.assign(desc.skinVertices.begin(), desc.skinVertices.end());
+		copied.vertexCount = static_cast<std::uint32_t>(vertexCount);
 
 		if (!desc.indices.empty())
 		{
 			copied.indices.assign(desc.indices.begin(), desc.indices.end());
 		}
 
-		Result boundsResult = CalculateBounds(copied);
+		// Total streams is the number of typed vertices plus any additional raw streams.
+		copied.streams.reserve(desc.streams.size() + (desc.vertices.empty() ? 0 : 1));
 
-		if (!boundsResult.IsSuccess())
+		// Add the basic vertices as a stream if present.
+		// This stream is always slot 0 and has a stride of sizeof(MeshVertex).
+		if (!desc.vertices.empty())
 		{
-			return boundsResult;
+			const auto bytes = std::as_bytes(desc.vertices);
+
+			VertexStreamData stream;
+			stream.stride = sizeof(MeshVertex);
+			stream.bytes.assign(bytes.begin(), bytes.end());
+			copied.streams.push_back(std::move(stream));
+
+			Result bounds = CalculateBounds(desc.vertices, copied);
+
+			if (!bounds.IsSuccess())
+			{
+				return bounds;
+			}
 		}
 
-		// Commit only after CPU copy and matching Bounds are both complete.
-		output.boundsCenter = copied.boundsCenter;
-		output.boundsRadius = copied.boundsRadius;
-		output.vertices.swap(copied.vertices);
-		output.skinVertices.swap(copied.skinVertices);
-		output.indices.swap(copied.indices);
-		output.topology = copied.topology;
+		// Add the additional vertex streams if present.
+		for (const VertexStreamDesc& source : desc.streams)
+		{
+			VertexStreamData stream;
+			stream.slot = source.slot;
+			stream.stride = source.stride;
+			stream.bytes.assign(source.bytes.begin(), source.bytes.end());
+			copied.streams.push_back(std::move(stream));
+		}
+
+		// Commit only after the full CPU copy and optional bounds are valid.
+		output = std::move(copied);
+
 		return {};
 	}
 	catch (const std::bad_alloc&)

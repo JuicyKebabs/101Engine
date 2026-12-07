@@ -18,20 +18,7 @@ SubmeshRenderTemplate MakeSubmeshRenderTemplate(
 
 	if (context.pRenderAssets)
 	{
-		Vector2 uvScale = Vector2::One();
-		Vector2 uvOffset = Vector2::Zero();
-		Vector2 pivot = Vector2(0.5f, 0.5f);
-
-		renderTemplate.materialDesc.description =
-			context.pRenderAssets->MakeMaterial(
-				true,
-				renderTemplate.materialDesc.screen,
-				geometry.texture,
-				uvScale,
-				uvOffset,
-				pivot,
-				false,
-				false);
+		renderTemplate.shaderMaterial = context.pRenderAssets->MakeMeshMaterial(screen, geometry.texture);
 	}
 
 	if (context.pRenderer)
@@ -39,7 +26,7 @@ SubmeshRenderTemplate MakeSubmeshRenderTemplate(
 		rendering::GeometryData snapshot;
 		const auto queried = context.pRenderer->GetGeometryData(geometry.geometry, snapshot);
 
-		if (queried.IsSuccess())
+		if (queried.IsSuccess() && snapshot.hasBounds)
 		{
 			renderTemplate.meshDesc.boundsCenter = snapshot.boundsCenter;
 			renderTemplate.meshDesc.boundsRadius = snapshot.boundsRadius;
@@ -63,7 +50,7 @@ SubmeshRenderTemplate PrepareSubmeshRenderTemplate(
 		renderTemplate.materialDesc.handle =
 			context.pAssetManager->RegisterSceneMaterial(
 				scene,
-				renderTemplate.materialDesc.description);
+				renderTemplate.shaderMaterial);
 	}
 
 	return renderTemplate;

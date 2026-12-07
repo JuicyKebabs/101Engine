@@ -14,18 +14,23 @@
 namespace rendering::detail
 {
 
-static_assert(sizeof(Vector2) == 8 && sizeof(Vector3) == 12 && sizeof(Vector4) == 16 && sizeof(Matrix4x4) == 64, "ShaderData: unexpected size of math types.");
+static_assert(
+	sizeof(Vector2) == 8 &&
+	sizeof(Vector3) == 12 &&
+	sizeof(Vector4) == 16 &&
+	sizeof(Matrix4x4) == 64,
+	"ShaderData: unexpected size of math types.");
 
-const MaterialParameter* FindMaterialParameter(const MaterialDesc& material, std::string_view name) noexcept
+const MaterialParameter* FindParameter(std::span<const MaterialParameter> parameters, std::string_view name) noexcept
 {
 	const auto found = std::find_if(
-		material.parameters.begin(), material.parameters.end(),
+		parameters.begin(), parameters.end(),
 		[name](const MaterialParameter& parameter)
 		{
 			return parameter.name == name;
 		});
 
-	return found == material.parameters.end() ? nullptr : &*found;
+	return found == parameters.end() ? nullptr : &*found;
 }
 
 ValueType TypeOf(const MaterialValue& value) noexcept
@@ -769,26 +774,34 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 
 Result ValidateMaterial(const MaterialDesc& desc)
 {
+	return ValidateMaterialParameters(desc.parameters);
+}
+
+Result ValidateMaterialParameters(std::span<const MaterialParameter> parameters)
+{
 	std::set<std::string> names;
 
 	// Parameter validation.
-	for (const auto& param : desc.parameters)
+	for (const auto& param : parameters)
 	{
 		// Name validation
 		if (param.name.empty())
 		{
-			return {false, "ValidateMaterial: empty Material parameter"};
+			return {false, "ValidateMaterialParameters: empty Material parameter"};
 		}
 
-		if (param.name.starts_with("Renderer"))
+		const bool rendererParameter = param.name.starts_with("Renderer");
+		const bool separateDrawSource = param.name == "SelectionId";
+
+		if (rendererParameter || separateDrawSource)
 		{
-			return {false, "ValidateMaterial: reserved Material parameter"};
+			return Fail("ValidateMaterialParameters: Reserved Material parameter: " + param.name);
 		}
 
 		// Check for duplicate parameter names in the material description.
 		if (!names.insert(param.name).second)
 		{
-			return {false, "ValidateMaterial: duplicate Material parameter"};
+			return {false, "ValidateMaterialParameters: duplicate Material parameter"};
 		}
 
 		// Value type validation
@@ -842,7 +855,10 @@ Result ValidateMaterial(const MaterialDesc& desc)
 	return {};
 }
 
-Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& material, std::vector<std::byte>& output)
+Result PackDrawConstants(
+	const ShaderConstantBuffer & layout,
+	std::span<const MaterialParameter> parameters,
+	std::vector<std::byte>& output)
 {
 	// Reserve enough space for the packed material data based on the layout size.
 	std::vector<std::byte> candidate(layout.size);
@@ -856,22 +872,22 @@ Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& mate
 		}
 
 		// Check if the material parameter exists for the given variable name in the layout.
-		const MaterialParameter* found = FindMaterialParameter(material, var.name);
+		const MaterialParameter* found = FindParameter(parameters, var.name);
 
 		if (!found)
 		{
-			return {false, "PackMaterial: missing Material parameter: " + var.name};
+			return {false, "PackDrawConstants: missing draw parameter: " + var.name};
 		}
 
 		// Check if the type of the material parameter matches the expected type in the layout.
 		if (TypeOf(found->value) != var.type)
 		{
 			return {false,
-				"PackMaterial: Material type mismatch: " +
+				"PackDrawConstants: draw parameter type mismatch: " +
 				var.name +
 				" expected=" +
 				std::to_string(static_cast<int>(var.type)) +
-				"actual=" + std::to_string(static_cast<int>(TypeOf(found->value)))};
+				" actual=" + std::to_string(static_cast<int>(TypeOf(found->value))) };
 		}
 
 		Result status;
@@ -885,7 +901,7 @@ Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& mate
 				if constexpr (std::is_same_v<T, TextureHandle>)
 				{
 					// TextureHandle is CPU-side only and cannot be packed into the constant buffer.
-					status = {false, "PackMaterial: Texture cannot be packed as numeric constant"};
+					status = {false, "PackDrawConstants: Texture cannot be packed as numeric constant"};
 				}
 				else
 				{
@@ -894,7 +910,7 @@ Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& mate
 					{
 						if (var.offset > candidate.size() || count > candidate.size() - var.offset || count > var.size)
 						{
-							status = {false, "PackMaterial: Material packing range invalid"};
+							status = {false, "PackDrawConstants: Material packing range invalid"};
 						}
 						else
 						{

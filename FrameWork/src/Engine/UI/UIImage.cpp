@@ -63,7 +63,6 @@ UIImage::AssetPrepareResult UIImage::PrepareTextureAssetState(
 		centerPivot.y = 0.5f;
 
 		element.materialDesc.description = context->pRenderAssets->MakeMaterial(
-			false,
 			element.materialDesc.screen,
 			element.materialDesc.textureHandle,
 			m_uvScale,

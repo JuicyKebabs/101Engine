@@ -1,7 +1,9 @@
 #pragma once
 #include "Math.h"
+#include "GeometryDesc.h"
 #include "ResourceHandle.h"
 #include "Result.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -19,10 +21,10 @@
 namespace rendering
 {
 
-//----------------------------------------------------------------
+//----------------------------------------------------------------------------------
 // Shader description
 // Constructed from compiled shader by reflection API.
-//----------------------------------------------------------------
+//----------------------------------------------------------------------------------
 
 enum class ShaderStage
 {
@@ -120,6 +122,29 @@ enum class VertexComponentType
 	UInt32
 };
 
+struct VertexInputElement
+{
+	std::string semantic;
+	std::uint32_t index = 0;
+	std::uint32_t components = 0;
+	VertexComponentType componentType = VertexComponentType::Float32;
+	std::uint32_t slot = 0;
+	std::uint32_t offset = 0;
+
+	bool operator==(const VertexInputElement&) const = default;
+};
+
+inline std::vector<VertexInputElement> StandardMeshVertexLayout()
+{
+	return {
+		{"POSITION", 0, 3, VertexComponentType::Float32, 0, offsetof(MeshVertex, position)},
+		{"NORMAL", 0, 3, VertexComponentType::Float32, 0, offsetof(MeshVertex, normal)},
+		{"TEXCOORD", 0, 2, VertexComponentType::Float32, 0, offsetof(MeshVertex, uv)},
+		{"TANGENT", 0, 3, VertexComponentType::Float32, 0, offsetof(MeshVertex, tangent)},
+		{"COLOR", 0, 4, VertexComponentType::Float32, 0, offsetof(MeshVertex, color)},
+	};
+}
+
 struct ShaderVertexInput
 {
 	std::string semantic;
@@ -150,10 +175,10 @@ struct ShaderDesc
 	std::span<const std::byte> bytecode;
 };
 
-//----------------------------------------------------------------
+//----------------------------------------------------------------------------------
 // Pipeline description
 // Use to create a PipelineState object.
-//----------------------------------------------------------------
+//----------------------------------------------------------------------------------
 
 enum class BlendMode
 {
@@ -190,13 +215,26 @@ struct PipelineDesc
 	DepthMode depth = DepthMode::ReadWrite;
 	CullMode cull = CullMode::Back;
 	FillMode fill = FillMode::Solid;
+
+	// Empty selects the standard MeshVertex layout for direct Pipeline users.
+	std::vector<VertexInputElement> inputLayout;
+
+	bool operator==(const PipelineDesc&) const = default;
 };
 
-//----------------------------------------------------------------
+struct MaterialRenderSettings
+{
+	BlendMode blend = BlendMode::Opaque;
+	DepthMode depth = DepthMode::ReadWrite;
+	CullMode cull = CullMode::Back;
+	FillMode fill = FillMode::Solid;
+};
+
+//----------------------------------------------------------------------------------
 // Material description
 // One registered Material can be referenced by several submitted Objects.
 // Engine automatic Sprite/UIImage Materials are individually owned by their Scene.
-//----------------------------------------------------------------
+//----------------------------------------------------------------------------------
 
 struct MaterialDesc
 {
@@ -208,9 +246,37 @@ struct MaterialDesc
 	std::optional<PipelineHandle> shadowPipeline;
 };
 
-//----------------------------------------------------------------
+struct ShaderMaterialDesc
+{
+	MaterialShaderHandle shader;
+	MaterialRenderSettings renderSettings;
+	std::vector<MaterialParameter> parameters;
+};
+
+//----------------------------------------------------------------------------------
 // Draw operation related types
-//----------------------------------------------------------------
+//----------------------------------------------------------------------------------
+
+// Bind the Material and override parameters for a single object.
+struct MaterialBinding
+{
+	MaterialHandle handle;
+	std::vector<MaterialParameter> overrides;
+};
+
+// Bind the VertexFactory and override parameters for a single object.
+struct VertexFactoryBinding
+{
+	VertexFactoryHandle handle;
+	std::vector<MaterialParameter> overrides;
+};
+
+// Bind the PassShader and override parameters for a single object.
+// Current implementation is a temporary bridge to the future PassShader system.
+struct PassDrawParameters
+{
+	std::optional<std::uint32_t> selectionId;
+};
 
 // Override settings for drawing a single object.
 struct DrawSettings
@@ -221,6 +287,9 @@ struct DrawSettings
 	// A View can disable attachment testing without replacing every Material's
 	// Shader/blend intent, e.g. Canvas preview of mixed Mesh/Sprite renderers.
 	std::optional<DepthMode> depthOverride;
+
+	PassDrawParameters passParameters;
+	PassShaderHandle passShader;
 };
 
 struct DrawDiagnostic
@@ -243,10 +312,10 @@ struct DrawDiagnostic
 	std::uint32_t viewId = 0;
 };
 
-//-----------------------------------------------------------------------------
+//----------------------------------------------------------------------------------
 // Resource registration result
 // Registration API returns a result and a handle for the registered resource.
-//-----------------------------------------------------------------------------
+//----------------------------------------------------------------------------------
 
 template <class Handle>
 struct [[nodiscard]] ResourceRegistrationResult

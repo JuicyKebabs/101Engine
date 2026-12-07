@@ -19,7 +19,35 @@ struct SkinBone
 	Matrix4x4 meshToBoneBind = Matrix4x4::Identity();	// Transform from mesh space to bone space at bind pose.
 };
 
-using VertexSkinWeight = SkinVertex;
+struct VertexSkinWeight
+{
+	std::array<std::uint32_t, kMaxVertexBoneInfluences> boneIndices{};
+	std::array<float, kMaxVertexBoneInfluences> boneWeights{};
+};
+
+inline constexpr std::uint32_t kSkinWeightStreamSlot = 1;
+
+// Stream for the skinning vertex factory.
+inline std::vector<VertexInputElement> SkinnedMeshVertexLayout()
+{
+	auto layout = StandardMeshVertexLayout();
+	VertexInputElement indices;
+	indices.semantic = "BLENDINDICES";
+	indices.components = 4;
+	indices.componentType = VertexComponentType::UInt32;
+	indices.slot = kSkinWeightStreamSlot;
+	indices.offset = offsetof(VertexSkinWeight, boneIndices);
+	layout.push_back(indices);
+
+	VertexInputElement weights;
+	weights.semantic = "BLENDWEIGHT";
+	weights.components = 4;
+	weights.slot = kSkinWeightStreamSlot;
+	weights.offset = offsetof(VertexSkinWeight, boneWeights);
+	layout.push_back(weights);
+
+	return layout;
+}
 
 struct MeshSkinData
 {
@@ -39,7 +67,9 @@ struct MeshData
 	std::string diagnostic;
 	bool valid = false;
 
-	GeometryDesc Description() const;
+	// The description borrows this mesh's data and the caller-owned skin stream.
+	// Keep both alive until RegisterGeometry or UpdateGeometry returns.
+	GeometryDesc Description(VertexStreamDesc& skinStream) const;
 };
 
 struct MeshPlacement

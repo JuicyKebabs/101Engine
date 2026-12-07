@@ -108,21 +108,24 @@ Result FrameDrawContext::ResolveObjectInputs(
 
 	const RenderObject& sourceObject = m_frame.objects[objectIndex];
 	
-	// Override the pipeline with the shadow pipeline
-	// if the Object has a Material with an explicit shadow Pipeline.
-	DrawSettings selectedSettings = settings;	// Settings considering the Material's shadow Pipeline, if any.
+	// Check the legacy Shadow fallback before using the common input resolver.
 	bool usesExplicitShadowPipeline = false;
 
 	if (pass.shadowPass)
 	{
-		const auto* material = m_resources.FindContent(sourceObject.material);
+		const auto* material = m_resources.FindContent(sourceObject.materialBinding.handle);
 
 		if (material && material->desc.shadowPipeline)
 		{
-			selectedSettings.pipelineOverride = material->desc.shadowPipeline;
-			selectedSettings.depthOverride.reset();
 			usesExplicitShadowPipeline = true;
 		}
+	}
+
+	PipelineHandle defaultShadow;
+
+	if (pass.shadowPass)
+	{
+		defaultShadow = ShadowPipeline();
 	}
 	
 	// Resolve the DrawInputs for the Object with the selected settings.
@@ -130,14 +133,18 @@ Result FrameDrawContext::ResolveObjectInputs(
 		m_resources.ResolveDrawInputs(
 			sourceObject,
 			objectIndex,
-			selectedSettings,
+			settings,
 			inputs,
-			diagnostic);
+			diagnostic,
+			defaultShadow);
 
 	// Resolve structured buffer resources for its binding input.
 	if (resolved.IsSuccess())
 	{
-		resolved = m_resources.ValidateStructuredBuffers(inputs.material->desc, inputs.pipeline->layout);
+		resolved =
+			m_resources.ValidateStructuredBuffers(
+				inputs.parameters,
+				inputs.pipeline->layout);
 
 		if (!resolved.IsSuccess())
 		{
@@ -145,7 +152,7 @@ Result FrameDrawContext::ResolveObjectInputs(
 		}
 	}
 
-	// Check that the texture parameters in the Material match the requirements of the Pipeline.
+	// Check that the resolved texture parameters match the requirements of the Pipeline.
 	if (resolved.IsSuccess())
 	{
 		for (const auto& requirement : inputs.pipeline->layout.resources)
@@ -157,8 +164,8 @@ Result FrameDrawContext::ResolveObjectInputs(
 				continue;
 			}
 
-			// Get parameter from material with its name.
-			const MaterialParameter* parameter = FindMaterialParameter(inputs.material->desc, requirement.name);
+			// Diagnose the requested texture before the resident substitute is used.
+			const MaterialParameter* parameter = FindParameter(inputs.parameters, requirement.name);
 
 			if (!parameter)
 			{
@@ -190,7 +197,7 @@ Result FrameDrawContext::ResolveObjectInputs(
 	}
 
 	// The default Pipeline cannot substitute for explicitly requested deformation.
-	if (usesExplicitShadowPipeline)
+	if (usesExplicitShadowPipeline || diagnostic.stage == "VariantResolve")
 	{
 		return resolved;
 	}
@@ -221,7 +228,8 @@ Result FrameDrawContext::ResolveObjectInputs(
 		effectiveObject.tint = neutralTint;
 	}
 
-	effectiveObject.material = m_resources.fallbackMaterial;
+	effectiveObject.materialBinding.handle = m_resources.fallbackMaterial;
+	effectiveObject.materialBinding.overrides.clear();
 	effectiveSettings.materialOverride.reset();
 
 	if (effectiveSettings.pipelineOverride)
@@ -235,7 +243,13 @@ Result FrameDrawContext::ResolveObjectInputs(
 		}
 	}
 
-	resolved = m_resources.ResolveDrawInputs(effectiveObject, objectIndex, effectiveSettings, inputs, diagnostic);
+	resolved =
+		m_resources.ResolveDrawInputs(
+			effectiveObject, objectIndex,
+			effectiveSettings,
+			inputs,
+			diagnostic,
+			defaultShadow);
 
 	if (!resolved.IsSuccess())
 	{
@@ -243,7 +257,7 @@ Result FrameDrawContext::ResolveObjectInputs(
 		return Fail(originalFailure + " Fallback is incompatible: " + resolved.message);
 	}
 
-	resolved = m_resources.ValidateStructuredBuffers(inputs.material->desc, inputs.pipeline->layout);
+	resolved = m_resources.ValidateStructuredBuffers(inputs.parameters, inputs.pipeline->layout);
 
 	if (!resolved.IsSuccess())
 	{
@@ -264,9 +278,13 @@ Result FrameDrawContext::ResolveObjectInputs(
 }
 
 void FrameDrawContext::AddDiagnostic(
-	DrawDiagnostic diagnostic, const std::string& stage, const std::string& message,
+	DrawDiagnostic diagnostic,
+	const std::string& stage,
+	const std::string& message,
 	const PassRecordingInputs& pass)
 {
+	const std::string& effectiveStage = diagnostic.stage.empty() ? stage : diagnostic.stage;
+
 	// One root cause may be observed during select, estimate and record. Retain
 	// one message for that Object/View without hiding different failure causes.
 	const bool alreadyReported =
@@ -274,9 +292,16 @@ void FrameDrawContext::AddDiagnostic(
 					[&](const DrawDiagnostic& previous)
 					{
 						const bool sameLocation =
-							previous.objectIndex == diagnostic.objectIndex && previous.viewId == pass.viewId;
-						const bool sameCause = previous.stage == stage && previous.message == message;
-						return sameLocation && sameCause;
+							previous.objectIndex == diagnostic.objectIndex &&
+							previous.viewId == pass.viewId;
+
+						const bool samePass = previous.passName == pass.passName;
+
+						const bool sameCause =
+							previous.stage == effectiveStage &&
+							previous.message == message;
+
+						return sameLocation && samePass && sameCause;
 					});
 
 	if (alreadyReported)
@@ -286,9 +311,9 @@ void FrameDrawContext::AddDiagnostic(
 
 	diagnostic.viewId = pass.viewId;
 	diagnostic.passName = pass.passName;
-
-	diagnostic.stage = stage;
+	diagnostic.stage = effectiveStage;
 	diagnostic.message = message;
+	
 	m_diagnostics.push_back(std::move(diagnostic));
 }
 
@@ -485,7 +510,7 @@ Result FrameDrawContext::CollectUploadTargets(
 			}
 
 			SampledTexture sample;
-			result = ResolveSample(inputs.material->desc, requirement, sample, pass);
+			result = ResolveSample(inputs.parameters, requirement, sample, pass);
 
 			if (!result.IsSuccess())
 			{
@@ -506,7 +531,7 @@ Result FrameDrawContext::CollectUploadTargets(
 }
 
 Result FrameDrawContext::ResolveSample(
-	const MaterialDesc& material,
+	std::span<const MaterialParameter> parameters,
 	const ShaderResourceBinding& requirement,
 	SampledTexture& sample,
 	const PassRecordingInputs& pass)
@@ -522,7 +547,7 @@ Result FrameDrawContext::ResolveSample(
 		return {};
 	}
 
-	return m_resources.ResolveSampledTexture(material, requirement, sample);
+	return m_resources.ResolveSampledTexture(parameters, requirement, sample);
 }
 
 bool FrameDrawContext::AreResourcesPrepared(const DrawInputs& inputs, const PassRecordingInputs& pass)
@@ -546,7 +571,7 @@ bool FrameDrawContext::AreResourcesPrepared(const DrawInputs& inputs, const Pass
 
 		SampledTexture sample;
 
-		if (!ResolveSample(inputs.material->desc, requirement, sample, pass).IsSuccess())
+		if (!ResolveSample(inputs.parameters, requirement, sample, pass).IsSuccess())
 		{
 			return false;
 		}
@@ -682,7 +707,7 @@ Result FrameDrawContext::DeclareDrawResources(
 			}
 
 			SampledTexture sample;
-			result = ResolveSample(inputs.material->desc, requirement, sample, pass);
+			result = ResolveSample(inputs.parameters, requirement, sample, pass);
 
 			if (!result.IsSuccess())
 			{
@@ -807,7 +832,7 @@ Result FrameDrawContext::CheckOutputReadOrder(
 			}
 
 			SampledTexture sample;
-			result = ResolveSample(inputs.material->desc, requirement, sample, pass);
+			result = ResolveSample(inputs.parameters, requirement, sample, pass);
 
 			if (!result.IsSuccess())
 			{

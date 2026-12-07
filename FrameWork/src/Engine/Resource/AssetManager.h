@@ -123,6 +123,7 @@ public:
 	const AnimationClip* FindAnimationClip(AnimationClipHandle handle) const;
 
 	rendering::MaterialHandle RegisterSceneMaterial(SceneBase& scene, const rendering::MaterialDesc& description);
+	rendering::MaterialHandle RegisterSceneMaterial(SceneBase& scene, const rendering::ShaderMaterialDesc& description);
 	void ReleaseScene(const SceneBase* scene) noexcept;
 	std::unique_ptr<PreparedSceneAssetTransfer> PrepareSceneTransfer(const SceneBase& source, const SceneBase& destination);
 	void CommitSceneTransfer(PreparedSceneAssetTransfer& transfer) noexcept;

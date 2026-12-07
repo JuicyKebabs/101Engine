@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/Result.h"
+#include "Renderer/ShaderVariants.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -9,18 +10,6 @@
 
 namespace rendering::assets
 {
-
-struct ShaderSource
-{
-	std::filesystem::path logicalPath;	// Path inside the supplied source set.
-	std::string text;					// Requires UTF-8 encoding.
-};
-
-struct ShaderDefine
-{
-	std::wstring name;
-	std::wstring value;
-};
 
 struct ShaderCompileOptions
 {

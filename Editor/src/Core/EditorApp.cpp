@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "RendererAssets/ShaderVariantCompiler.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -1438,6 +1439,9 @@ std::unique_ptr<SceneBase> EditorApp::CreateDefaultScene()
 bool EditorApp::InitInstance()
 {
 	rendering::RendererConfiguration configuration;
+	configuration.shaderVariantBytecode =
+		rendering::assets::MakeShaderVariantCompiler(SHADER_DIRECTORY.parent_path() / "Cache" / "ShaderVariants");
+
 #ifdef _DEBUG
 	configuration.enableDebugLayer = true;
 #endif

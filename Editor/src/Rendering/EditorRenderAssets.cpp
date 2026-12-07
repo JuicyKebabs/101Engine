@@ -1,4 +1,5 @@
 #include "EditorRenderAssets.h"
+#include "RendererAssets/AssetFiles.h"
 #include "Engine/Actor/ActorHierarchyActivity.h"
 #include "EditorShaderLoader.h"
 #include "Engine/Scene/SceneBase.h"
@@ -31,20 +32,6 @@ EditorRenderAssets::~EditorRenderAssets()
 {
 	// Order is logical dependencies first. Each request is independent from
 	// physical GPU release, so a still-executing previous frame stays valid.
-
-	for (const auto handle : m_pickingMaterials)
-	{
-		if (handle != rendering::MaterialHandle{})
-		{
-			(void)m_renderer.DestroyMaterial(handle);
-		}
-	}
-
-	for (const auto handle : m_maskMaterials)
-	{
-		const auto result = m_renderer.DestroyMaterial(handle);
-		(void)result;
-	}
 
 	for (const auto handle : {m_outlineMaterial, m_colliderMaterial})
 	{
@@ -210,6 +197,7 @@ rendering::Result EditorRenderAssets::Initialize(
 	//---------------------------------------------------------------------------------
 	rendering::PipelineDesc skinnedMask;
 	skinnedMask.vertexShader = skinnedVertex;
+	skinnedMask.inputLayout = rendering::assets::SkinnedMeshVertexLayout();
 	skinnedMask.pixelShader = m_shaders[vsCount];
 	skinnedMask.depth = rendering::DepthMode::Disabled;
 	skinnedMask.cull = rendering::CullMode::None;
@@ -296,6 +284,12 @@ rendering::Result EditorRenderAssets::Initialize(
 	{
 		rendering::PipelineDesc description;
 		description.vertexShader = index == 2 ? skinnedVertex : m_pickingShaders[0];
+
+		if (index == 2)
+		{
+			description.inputLayout = rendering::assets::SkinnedMeshVertexLayout();
+		}
+
 		description.pixelShader = m_pickingShaders[index == 1 ? 2 : 1];
 		description.cull = rendering::CullMode::None;
 		description.depth = rendering::DepthMode::ReadOnly;
@@ -420,59 +414,6 @@ rendering::Result EditorRenderAssets::Resize(std::uint32_t width, std::uint32_t 
 	return {};
 }
 
-rendering::Result EditorRenderAssets::AppendMaskMaterial(
-	const rendering::MaterialDesc& source,
-	bool alphaMask,
-	bool  skinned,
-	std::size_t slot,
-	rendering::MaterialHandle& output)
-{
-	// Reserve the owning Handle slot before registration so allocation failure
-	// cannot strand a successfully created Material registration.
-	if (slot >= m_maskMaterials.size())
-	{
-		m_maskMaterials.resize(slot + 1);
-	}
-
-	rendering::MaterialDesc description = source;
-	description.pipeline = m_pipelines[alphaMask ? 1 : 0];
-	description.shadowPipeline.reset();
-
-	// Override the pipeline for skinned meshes,
-	// which use a different vertex shader for skinning.
-	if (skinned)
-	{
-		description.pipeline = m_skinnedMaskPipeline;
-	}
-
-	if (!alphaMask)
-	{
-		std::erase_if(
-			description.parameters,
-			[](const rendering::MaterialParameter& parameter)
-			{
-				return parameter.name == "BaseTexture";
-			});
-	}
-
-	output = m_maskMaterials[slot];
-
-	if (output != rendering::MaterialHandle{})
-	{
-		return m_renderer.UpdateMaterial(output, description);
-	}
-
-	const auto registered = m_renderer.RegisterMaterial(description);
-
-	if (registered.result.IsSuccess())
-	{
-		m_maskMaterials[slot] = registered.handle;
-		output = registered.handle;
-	}
-
-	return registered.result;
-}
-
 rendering::Result EditorRenderAssets::AppendSelection(
 	rendering::FrameRenderData& frame,
 	SceneBase& scene,
@@ -498,36 +439,22 @@ rendering::Result EditorRenderAssets::AppendSelection(
 	// Existing selection behavior includes occluded objects. No Scene Depth.
 	mask.useSourceDepth = false;
 
-	std::size_t materialSlot = 0;
-
-	// Find selected Actor in the extracted render objects and
-	// change the it's Material to a mask Material for the auxiliary pass.
 	for (const auto& record : scene.GetRenderSystem()->GetExtractedObjects())
 	{
-		if (record.actorGuid != selectedActor || record.viewId != sourceView || !record.material)
+		if (record.actorGuid != selectedActor || record.viewId != sourceView)
 		{
 			continue;
 		}
 
-		rendering::MaterialHandle maskMaterial;
-
-		// Create a mask Material for this object, using the original Material's description.
-		// (because their is no MaterialInstance concept in the Renderer....)
-		auto prepared = AppendMaskMaterial(
-			record.material->description,
-			record.alphaMask,
-			record.skinned,
-			materialSlot++,
-			maskMaterial);
-
-		if (!prepared.IsSuccess())
+		rendering::AuxiliaryDraw draw;
+		draw.objectIndex = record.objectIndex;
+		const std::size_t maskPipelineIndex = record.alphaMask ? 1 : 0;
+		draw.pipelineOverride = m_pipelines[maskPipelineIndex];
+		if (record.skinned)
 		{
-			return prepared;
+			draw.pipelineOverride = m_skinnedMaskPipeline;
 		}
 
-		rendering::AuxiliaryDraw draw;
-		draw.objectIndex = record.objectIndex;	// Do not duplicate the object; just reference it in the auxiliary pass.
-		draw.materialOverride = maskMaterial;	// do not change the original Material; just override it for this auxiliary pass.
 		mask.draws.push_back(draw);
 	}
 
@@ -539,7 +466,7 @@ rendering::Result EditorRenderAssets::AppendSelection(
 	// Add fullscreen object to the frame render data for the mask auxiliary pass.
 	// This is used to render the selection mask to the selection mask render target.
 	rendering::RenderObject fullscreen;
-	fullscreen.material = m_outlineMaterial;
+	fullscreen.materialBinding.handle = m_outlineMaterial;
 	fullscreen.targetViews.push_back(11);
 
 	// Fullscreen triangle geometry is a procedural draw; no vertex/index buffers are needed.
@@ -605,9 +532,9 @@ rendering::Result EditorRenderAssets::AppendPicking(
 			continue;
 		}
 
-		if (!record.material || !record.actorGuid.IsValid())
+		if (!record.actorGuid.IsValid())
 		{
-			return Failure("AppendPicking: invalid material or actor GUID.");
+			return Failure("AppendPicking: invalid actor GUID.");
 		}
 
 		if (ids.size() > (std::numeric_limits<std::uint32_t>::max)())
@@ -625,57 +552,17 @@ rendering::Result EditorRenderAssets::AppendPicking(
 			ids.push_back(record.actorGuid);
 		}
 
-		// Skinned meshs requires the pipeline with the skinned vertex shader.
-		// (magic number 2 is the index of the skinned pipeline in m_pickingPipelines.)
-		const std::size_t pipelineIndex = record.skinned ? 2 : (record.alphaMask ? 1 : 0);
-
-		// Create a new Material for this object, using the original Material's description.
-		// Currently, before implementing MaterialInstance, we have to create a new material for every picking ID.
-		rendering::MaterialDesc material;
-		material.pipeline = m_pickingPipelines[pipelineIndex];
-		material.parameters = record.material->description.parameters;
-		AddParameter(material, "SelectionId", entry->second);
-
-		// Reserve a slot in the picking materials vector for this object.
-		const auto slot = pass.draws.size();
-
-		if (slot == m_pickingMaterials.size())
+		// The existing pipelines cover solid, alpha-masked, and skinned draws.
+		std::size_t pipelineIndex = record.alphaMask ? 1 : 0;
+		if (record.skinned)
 		{
-			m_pickingMaterials.emplace_back();
+			pipelineIndex = 2;
 		}
 
-		// Register the new Material with the Renderer 
-		// and store the handle in m_pickingMaterials.
-		auto& handle = m_pickingMaterials[slot];
-
-		if (handle == rendering::MaterialHandle{})
-		{
-			// Register a new Material with the Renderer.
-			const auto registered = m_renderer.RegisterMaterial(material);
-
-			if (!registered.result.IsSuccess())
-			{
-				return registered.result;
-			}
-
-			handle = registered.handle;
-		}
-		else
-		{
-			// Update the existing Material with the new description.
-			const auto updated = m_renderer.UpdateMaterial(handle, material);
-
-			if (!updated.IsSuccess())
-			{
-				return updated;
-			}
-		}
-
-		// Add a draw command to the picking auxiliary pass for this object
-		// with the picking Material that was just created or updated.
 		rendering::AuxiliaryDraw draw;
 		draw.objectIndex = record.objectIndex;
-		draw.materialOverride = handle;
+		draw.pipelineOverride = m_pickingPipelines[pipelineIndex];
+		draw.passParameters.selectionId = entry->second;
 		pass.draws.push_back(draw);
 	}
 
@@ -725,7 +612,7 @@ void EditorRenderAssets::AppendColliderObject(
 {
 	rendering::RenderObject object;
 	object.geometry = geometry;
-	object.material = m_colliderMaterial;
+	object.materialBinding.handle = m_colliderMaterial;
 	object.world = world;
 	object.targetViews.push_back(pass.id);
 	rendering::AuxiliaryDraw draw;

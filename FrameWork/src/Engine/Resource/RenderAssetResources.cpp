@@ -23,9 +23,8 @@ bool RenderAssetResources::Initialize(
 
 	try
 	{
-		const std::array<const char*, 4> shaderFiles{
+		const std::array<const char*, 3> shaderFiles{
 			"MeshVS.cso",
-			"LitPS.cso",
 			"TexturePS.cso",
 			"SkinnedMeshVS.cso" };
 
@@ -42,8 +41,10 @@ bool RenderAssetResources::Initialize(
 			}
 
 			rendering::ShaderDesc description;
-			const bool isVertex = index == 0 || index == 3;
-			description.stage = isVertex ? rendering::ShaderStage::Vertex : rendering::ShaderStage::Pixel;			description.bytecode = bytes;
+			const bool isVertex = index != 1;
+			description.stage = isVertex ? rendering::ShaderStage::Vertex : rendering::ShaderStage::Pixel;
+			description.bytecode = bytes;
+
 			auto registration = renderer.RegisterShader(description);
 
 			if (!registration.result.IsSuccess())
@@ -58,19 +59,18 @@ bool RenderAssetResources::Initialize(
 
 		for (std::size_t index = 0; index < m_pipelines.size(); ++index)
 		{
-			const bool textured = index >= 2;
-			const bool screen = index % 2 != 0;
+			const bool screen = index != 0;
 
 			rendering::PipelineDesc description;
 			description.vertexShader = m_shaders[0];
-			description.pixelShader = m_shaders[textured ? 2 : 1];
-			description.blend = textured ? rendering::BlendMode::Alpha : rendering::BlendMode::Opaque;
+			description.pixelShader = m_shaders[1];
+			description.blend = rendering::BlendMode::Alpha;
 			description.cull = rendering::CullMode::None;
 			description.depth = rendering::DepthMode::Disabled;
 
 			if (!screen)
 			{
-				description.depth = textured ? rendering::DepthMode::ReadOnly : rendering::DepthMode::ReadWrite;
+				description.depth = rendering::DepthMode::ReadOnly;
 			}
 
 			auto registration = renderer.RegisterPipeline(description);
@@ -85,42 +85,15 @@ bool RenderAssetResources::Initialize(
 			m_pipelines[index] = registration.handle;
 		}
 
-		// Pipeline for SkinnedMeshRenderer which requires original vertex shader.
-		rendering::PipelineDesc skinnedPipeline;
-		skinnedPipeline.vertexShader = m_shaders[3];
-		skinnedPipeline.pixelShader = m_shaders[1];
-		skinnedPipeline.cull = rendering::CullMode::None;
-		skinnedPipeline.depth = rendering::DepthMode::ReadWrite;
-		const auto skinnedRegistration = renderer.RegisterPipeline(skinnedPipeline);
-
-		if (!skinnedRegistration.result.IsSuccess())
+		const auto meshShaders =
+			rendering::assets::RegisterMeshShaderVariants(
+				renderer, absoluteShaderDirectory / "MeshVariants",
+				m_meshShaders);
 		{
-			DBG("Skinned Mesh Pipeline: %s", skinnedRegistration.result.message.c_str());
+			DBG("Mesh shader definitions: %s", meshShaders.message.c_str());
 			Finalize();
 			return false;
 		}
-
-		m_skinnedMeshPipeline = skinnedRegistration.handle;
-
-		// Pipeline for SkinnedMeshRenderer shadow pass
-		// which requires original vertex shader.
-		// Built-in SkinnedMeshVS processes skinning deformation in VS, so the it is also required for the shadow pass.
-		// (I wanna use the compute-shader-based skinning deformation someday!)
-		// The shadow pass uses the same Material parameters as the color draw.
-		rendering::PipelineDesc shadowPipeline;
-		shadowPipeline.vertexShader = SkinnedMeshVertexShader();
-		shadowPipeline.cull = rendering::CullMode::None;
-		shadowPipeline.depth = rendering::DepthMode::ReadWrite;
-		const auto shadowRegistration = renderer.RegisterPipeline(shadowPipeline);
-
-		if (!shadowRegistration.result.IsSuccess())
-		{
-			DBG("Skinned Shadow Pipeline: %s", shadowRegistration.result.message.c_str());
-			Finalize();
-			return false;
-		}
-
-		m_skinnedShadowPipeline = shadowRegistration.handle;
 
 		// Default white texture.
 		const std::array<std::byte, 4> whitePixels{
@@ -199,30 +172,6 @@ void RenderAssetResources::Finalize() noexcept
 		return;
 	}
 
-	if (m_skinnedShadowPipeline != rendering::PipelineHandle{})
-	{
-		const auto result = m_renderer->DestroyPipeline(m_skinnedShadowPipeline);
-		
-		if (!result.IsSuccess())
-		{
-			DBG("Skinned Shadow Pipeline destruction: %s", result.message.c_str());
-		}
-		
-		m_skinnedShadowPipeline = rendering::PipelineHandle{};
-	}
-
-	if (m_skinnedMeshPipeline != rendering::PipelineHandle{})
-	{
-		const auto result = m_renderer->DestroyPipeline(m_skinnedMeshPipeline);
-		
-		if (!result.IsSuccess())
-		{
-			DBG("Skinned Mesh Pipeline destruction: %s", result.message.c_str());
-		}
-
-		m_skinnedMeshPipeline = rendering::PipelineHandle{};
-	}
-
 	// Logical destruction happens before Renderer/Window shutdown. GPU Fence
 	// collection remains entirely inside Renderer, including partial startup.
 	for (auto handle : m_pipelines)
@@ -271,6 +220,7 @@ void RenderAssetResources::Finalize() noexcept
 		}
 	}
 
+	m_meshShaders = {};
 	m_pipelines = {};
 	m_shaders = {};
 	m_quad = rendering::GeometryHandle{};
@@ -278,18 +228,33 @@ void RenderAssetResources::Finalize() noexcept
 	m_renderer = nullptr;
 }
 
-rendering::PipelineHandle RenderAssetResources::MeshPipeline(bool screen) const noexcept
+rendering::ShaderMaterialDesc RenderAssetResources::MakeMeshMaterial(
+	bool screen,
+	rendering::TextureHandle texture) const
 {
-	return m_pipelines[screen ? 1 : 0];
+	const Vector2 pivot(0.5f, 0.5f);
+	auto defaults = MakeMaterial(screen, texture, Vector2::One(), Vector2::Zero(), pivot, false, false);
+
+	rendering::ShaderMaterialDesc description;
+	description.shader = m_meshShaders.lit;
+	description.renderSettings.cull = rendering::CullMode::None;
+	description.renderSettings.depth = screen ? rendering::DepthMode::Disabled : rendering::DepthMode::ReadWrite;
+	description.parameters = std::move(defaults.parameters);
+
+	rendering::MaterialParameter alphaCutoff;
+	alphaCutoff.name = "AlphaCutoff";
+	alphaCutoff.value = 0.0f;
+	description.parameters.push_back(alphaCutoff);
+
+	return description;
 }
 
 rendering::PipelineHandle RenderAssetResources::TexturedPipeline(bool screen) const noexcept
 {
-	return m_pipelines[screen ? 3 : 2];
+	return m_pipelines[screen ? 1 : 0];
 }
 
 rendering::MaterialDesc RenderAssetResources::MakeMaterial(
-	bool mesh,
 	bool screen,
 	rendering::TextureHandle texture,
 	const Vector2& uvScale,
@@ -330,7 +295,7 @@ rendering::MaterialDesc RenderAssetResources::MakeMaterial(
 	textureParameter.value = texture;
 
 	rendering::MaterialDesc description;
-	description.pipeline = mesh ? MeshPipeline(screen) : TexturedPipeline(screen);
+	description.pipeline = TexturedPipeline(screen);
 	description.parameters.push_back(baseColor);
 	description.parameters.push_back(uvParameter);
 	description.parameters.push_back(localParameter);

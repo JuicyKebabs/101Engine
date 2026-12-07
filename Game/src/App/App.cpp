@@ -1,7 +1,9 @@
 #include "App.h"
+#include "RendererAssets/ShaderVariantCompiler.h"
 
 #include <cstdlib>
 #include <mmsystem.h>
+
 #include "Renderer/Win32WindowOutputDesc.h"
 #include "Engine/Core/Debug/Debug.h"
 #include "Engine/Core/Path/ExecutablePath.h"
@@ -86,6 +88,9 @@ bool App::Initialize()
 
 	m_renderer = std::make_unique<rendering::Renderer>();
 	rendering::RendererConfiguration rendererConfiguration{};
+	rendererConfiguration.shaderVariantBytecode =
+		rendering::assets::MakeShaderVariantCompiler(executableDirectory / "Cache" / "ShaderVariants");
+
 #ifdef _DEBUG
 	rendererConfiguration.enableDebugLayer = true;
 #endif
