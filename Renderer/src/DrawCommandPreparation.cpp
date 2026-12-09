@@ -202,9 +202,14 @@ Result DrawResources::PrepareConstantBindings(
 			constantBytes = bytes(objectConstants);
 			break;
 
-		case 5:
+		case kMaterialConstantRegister:
+		case kPassDrawConstantRegister:
 		{
-			Result result = PackDrawConstants(buffer, inputs.parameters, drawConstants);
+			const auto& parameters =
+				buffer.binding == kPassDrawConstantRegister ?
+				inputs.passParameters : inputs.parameters;
+
+			Result result = PackDrawConstants(buffer, parameters, drawConstants);
 
 			if (!result.IsSuccess())
 			{
@@ -221,7 +226,7 @@ Result DrawResources::PrepareConstantBindings(
 		backend::ConstantAllocation allocation;
 
 		// Only frame/View/light/pass bindings may share one allocation inside this View preparation call.
-		// Object and Material constants need their own ranges. The cache is recreated for the next View.
+		// Draw-dependent constants need their own ranges. The cache is recreated for the next View.
 		const bool isCommonBuffer = buffer.binding < commonAllocations.size();
 
 		if (isCommonBuffer && commonAllocations[buffer.binding].gpuAddress)

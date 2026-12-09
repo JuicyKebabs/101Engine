@@ -418,8 +418,7 @@ rendering::Result RenderSystem::AppendFrame(
 	const auto append = [&](
 		rendering::RenderObject object,
 		const SubmissionSource& source,
-		bool alphaMask,
-		bool skinned)
+		bool alphaMask)
 	{
 		// Set the view where the object will be rendered.
 		object.targetViews.push_back(source.screen ? overlayViewId : sceneViewId);
@@ -428,7 +427,6 @@ rendering::Result RenderSystem::AppendFrame(
 		record.objectIndex = frame.objects.size();
 		record.actorGuid = source.component->GetOwner()->GetGuid();
 		record.alphaMask = alphaMask;
-		record.skinned = skinned;
 		record.viewId = source.screen ? overlayViewId : sceneViewId;
 
 		frame.objects.push_back(std::move(object));
@@ -476,7 +474,7 @@ rendering::Result RenderSystem::AppendFrame(
 					object.world);
 			}
 
-			append(std::move(object), source, false, skinned);
+			append(std::move(object), source, false);
 		};
 
 	CameraInfo emptyCamera;
@@ -586,7 +584,7 @@ rendering::Result RenderSystem::AppendFrame(
 			}
 
 			// Append the configured RenderObject to the frame.
-			append(std::move(object), source, true, false);
+			append(std::move(object), source, true);
 		};
 
 		if (source.kind == SourceKind::Sprite)

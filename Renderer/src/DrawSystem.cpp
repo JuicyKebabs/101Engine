@@ -264,7 +264,6 @@ Result ValidateGeometrySelection(const RenderObject& object, const DrawInputs& i
 Result ResolveDrawParameters(
 	const MaterialDesc& material,
 	const RenderObject& object,
-	const DrawSettings& settings,
 	MaterialHandle selectedMaterial,
 	std::vector<MaterialParameter>& parameters)
 {
@@ -309,14 +308,6 @@ Result ResolveDrawParameters(
 		}
 
 		resolved.push_back(parameter);
-	}
-
-	if (settings.passParameters.selectionId.has_value())
-	{
-		MaterialParameter selectionId;
-		selectionId.name = "SelectionId";
-		selectionId.value = *settings.passParameters.selectionId;
-		resolved.push_back(std::move(selectionId));
 	}
 
 	parameters = std::move(resolved);
@@ -988,8 +979,9 @@ Result DrawResources::ResolveDrawInputs(
 	Result parameterResolved =
 		ResolveDrawParameters(
 			material->desc,
-			object, settings,
-			diagnostic.material,
+			object,
+			diagnostic.
+			material,
 			selected.parameters);
 
 	if (!parameterResolved.IsSuccess())
@@ -997,13 +989,27 @@ Result DrawResources::ResolveDrawInputs(
 		return parameterResolved;
 	}
 
+	const auto& passOverrides = settings.passParameters.overrides;
+	Result passParameterChecked = ValidatePassDrawParameters(passOverrides);
+
+	if (!passParameterChecked.IsSuccess())
+	{
+		return Fail("Pass parameter overrides: " + passParameterChecked.message);
+	}
+
+	selected.passParameters = passOverrides;
+
 	// Validate logical inputs without retaining packed GPU bytes for every Object.
 	for (const auto& buffer : selected.pipeline->layout.constants)
 	{
-		if (buffer.binding != 5)
+		if (buffer.binding != kMaterialConstantRegister && buffer.binding != kPassDrawConstantRegister)
 		{
 			continue;
 		}
+
+		const auto& parameters =
+			buffer.binding == kMaterialConstantRegister ?
+			selected.parameters : selected.passParameters;
 
 		for (const auto& variable : buffer.variables)
 		{
@@ -1012,7 +1018,7 @@ Result DrawResources::ResolveDrawInputs(
 				continue;
 			}
 
-			const MaterialParameter* parameter = FindParameter(selected.parameters, variable.name);
+			const MaterialParameter* parameter = FindParameter(parameters, variable.name);
 
 			if (!parameter)
 			{

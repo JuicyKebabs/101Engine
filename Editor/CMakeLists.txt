@@ -80,7 +80,8 @@ foreach(EDITOR_SHADER EditorVS EditorPS SolidMaskPS AlphaMask OutlinePS Collider
     set(EDITOR_SHADER_OUTPUT "${EDITOR_SHADER_DIRECTORY}/${output_name}.cso")
     renderer_compile_shader("${EDITOR_SHADER_OUTPUT}" "${source}" "${profile}" "${entry}" 2018
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/EditorCommon.hlsli"
-            "${CMAKE_SOURCE_DIR}/Renderer/shaders/Common.hlsli")
+                "${CMAKE_CURRENT_SOURCE_DIR}/shaders/EditorSelectionId.hlsli"
+                "${CMAKE_SOURCE_DIR}/Renderer/shaders/Common.hlsli")
 
     list(APPEND EDITOR_SHADER_OUTPUTS "${EDITOR_SHADER_OUTPUT}")
 endforeach()
@@ -90,6 +91,10 @@ add_custom_target(EditorShaderAssets
         "$<TARGET_FILE_DIR:101Editor>/shaders"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${EDITOR_SHADER_OUTPUTS}
+        "$<TARGET_FILE_DIR:101Editor>/shaders"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/EditorMeshSelection.hlsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/EditorSelectionId.hlsli"
         "$<TARGET_FILE_DIR:101Editor>/shaders"
     DEPENDS ${EDITOR_SHADER_OUTPUTS}
     VERBATIM

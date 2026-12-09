@@ -6,6 +6,7 @@
 
 namespace rendering::assets
 {
+
 struct MeshShaderVariants
 {
 	MaterialShaderHandle lit;
@@ -15,10 +16,12 @@ struct MeshShaderVariants
 	VertexFactoryHandle skinnedMesh;
 	PassShaderHandle forward;
 	PassShaderHandle shadow;
+	std::vector<ShaderSource> materialIncludes;
 };
 
 Result RegisterMeshShaderVariants(
 	Renderer& renderer,
 	const std::filesystem::path& sourceDirectory,
 	MeshShaderVariants& output);
+
 }

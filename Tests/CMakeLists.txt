@@ -13,6 +13,18 @@ set_tests_properties(ActorPoolTests PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 
+add_executable(MaterialAssetTests MaterialAssetTests.cpp)
+target_link_libraries(MaterialAssetTests PRIVATE 101Framework ole32)
+add_dependencies(MaterialAssetTests EngineShaderAssets)
+add_custom_command(TARGET MaterialAssetTests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<IF:$<CONFIG:Debug>,${CMAKE_SOURCE_DIR}/third_party/Assimp/bin/Debug/assimp-vc145-mtd.dll,${CMAKE_SOURCE_DIR}/third_party/Assimp/bin/Release/assimp-vc145-mt.dll>"
+        "$<TARGET_FILE_DIR:MaterialAssetTests>"
+    VERBATIM)
+add_test(NAME MaterialAssetTests COMMAND MaterialAssetTests
+    "$<TARGET_FILE_DIR:MaterialAssetTests>/shaders"
+    "${CMAKE_SOURCE_DIR}/asset/texture/white.png")
+
 add_executable(MouseInputTests
     MouseInputTests.cpp
 )

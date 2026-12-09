@@ -119,7 +119,7 @@ Result VariableType(const D3D12_SHADER_TYPE_DESC& type, ShaderVariable& output)
 
 // Check if the given shader constant buffer matches the expected common schema for renderer buffers.
 // b0: RendererFrame, b1: RendererView, b2: RendererLight, b3: RendererPass, b4: RendererObject
-// b5: Free for user-defined constant buffers.
+// b5: Material constants, b6: named constants supplied by the pass for one draw.
 Result CommonSchema(const ShaderConstantBuffer& buffer)
 {
 	struct Field
@@ -148,7 +148,7 @@ Result CommonSchema(const ShaderConstantBuffer& buffer)
 	const char* names[]{"RendererFrame", "RendererView", "RendererLight", "RendererPass", "RendererObject"};
 	const UINT size[]{16, sizeof(ViewConstants), sizeof(DirectionalLight), 16, sizeof(ObjectConstants)};
 
-	if (buffer.binding == 5)
+	if (buffer.binding == kMaterialConstantRegister || buffer.binding == kPassDrawConstantRegister)
 	{
 		if (buffer.name.starts_with("Renderer"))
 		{
@@ -666,7 +666,7 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 			else
 			{
 				// Same two constant buffers must have the same layout (name, size, variables)
-				// for sharing the b5 safely between vertex and pixel shaders.
+				// for sharing a constant register between vertex and pixel shaders.
 				if (!SameLayout(*found, cb))
 				{
 					return {false, "MergeMetadata: VS/PS cbuffer layout mismatch: " + cb.name};
@@ -739,12 +739,12 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 		candidate.colorOutputIsUInt = pixel->colorOutputIsUInt;
 	}
 
-	// Detect duplicate variable names in the common schema (binding 5) and resource names.
+	// Material constants and shader resources share a parameter source.
 	std::set<std::string> names;
 
 	for (const auto& cb : candidate.constants)
 	{
-		if (cb.binding == 5)
+		if (cb.binding == kMaterialConstantRegister)
 		{
 			for (const auto& var : cb.variables)
 			{
@@ -777,31 +777,43 @@ Result ValidateMaterial(const MaterialDesc& desc)
 	return ValidateMaterialParameters(desc.parameters);
 }
 
-Result ValidateMaterialParameters(std::span<const MaterialParameter> parameters)
+static Result ValidateNamedDrawParameters(
+	std::span<const MaterialParameter> parameters,
+	bool passConstants)
 {
 	std::set<std::string> names;
+	const char* source = passConstants ? "Pass draw parameter" : "Material parameter";
 
 	// Parameter validation.
 	for (const auto& param : parameters)
 	{
-		// Name validation
 		if (param.name.empty())
 		{
-			return {false, "ValidateMaterialParameters: empty Material parameter"};
+			return Fail("ValidateMaterialParameters: " + std::string(source) + " name is empty.");
 		}
 
 		const bool rendererParameter = param.name.starts_with("Renderer");
-		const bool separateDrawSource = param.name == "SelectionId";
+		const bool reservedForPass = !passConstants && param.name == "SelectionId";
 
-		if (rendererParameter || separateDrawSource)
+		if (rendererParameter || reservedForPass)
 		{
-			return Fail("ValidateMaterialParameters: Reserved Material parameter: " + param.name);
+			return Fail("ValidateMaterialParameters: " + std::string(source) + " name '" + param.name + "' is reserved.");
 		}
 
-		// Check for duplicate parameter names in the material description.
 		if (!names.insert(param.name).second)
 		{
-			return {false, "ValidateMaterialParameters: duplicate Material parameter"};
+			return Fail("ValidateMaterialParameters: duplicate " + std::string(source) + ": " + param.name);
+		}
+
+		if (passConstants)
+		{
+			const ValueType type = TypeOf(param.value);
+
+			// Pass draw parameters cannot be resource types (Texture2D or StructuredBuffer).
+			if (type == ValueType::Texture2D || type == ValueType::StructuredBuffer)
+			{
+				return Fail("ValidateMaterialParameters: " + std::string(source) + " '" + param.name + "' cannot be a resource type.");
+			}
 		}
 
 		// Value type validation
@@ -848,11 +860,21 @@ Result ValidateMaterialParameters(std::span<const MaterialParameter> parameters)
 
 		if (!finite)
 		{
-			return {false, "ValidateMaterial: non-finite Material value: " + param.name};
+			return Fail("ValidateMaterialParameters: " + std::string(source) + " '" + param.name + "' contains non-finite values.");
 		}
 	}
 
 	return {};
+}
+
+Result ValidateMaterialParameters(std::span<const MaterialParameter> parameters)
+{
+	return ValidateNamedDrawParameters(parameters, false);
+}
+
+Result ValidatePassDrawParameters(std::span<const MaterialParameter> parameters)
+{
+	return ValidateNamedDrawParameters(parameters, true);
 }
 
 Result PackDrawConstants(

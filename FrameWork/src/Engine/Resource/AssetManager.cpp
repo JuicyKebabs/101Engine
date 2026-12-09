@@ -74,6 +74,7 @@ bool AssetManager::Initialize(
 	m_loadedTextures.clear();
 	m_loadedAudio.clear();
 	m_loadedAnimationClips.clear();
+	m_loadedMaterialShaders.clear();
 
 	for (auto& cached : m_animationClipCache)
 	{
@@ -388,6 +389,16 @@ AssetType AssetManager::DetermineAssetType(const std::string& extension)
 	if (ext == ".animclip")
 	{
 		return AssetType::AnimationClip;
+	}
+
+	if (ext == ".matshader")
+	{
+		return AssetType::MaterialShader;
+	}
+
+	if (ext == ".material")
+	{
+		return AssetType::Material;
 	}
 
 	return AssetType::Unknown;

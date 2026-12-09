@@ -24,7 +24,6 @@ public:
 
 	rendering::GeometryHandle Quad() const noexcept { return m_quad; }
 	rendering::TextureHandle White() const noexcept { return m_white; }
-	rendering::ShaderHandle SkinnedMeshVertexShader() const noexcept { return m_shaders[2]; }
 	const rendering::assets::MeshShaderVariants & MeshShaders() const noexcept { return m_meshShaders; }
 	rendering::ShaderMaterialDesc MakeMeshMaterial(bool screen, rendering::TextureHandle texture) const;
 	rendering::PipelineHandle TexturedPipeline(bool screen) const noexcept;
@@ -41,7 +40,7 @@ public:
 private:
 	rendering::Renderer* m_renderer = nullptr;
 
-	std::array<rendering::ShaderHandle, 3> m_shaders{};
+	std::array<rendering::ShaderHandle, 2> m_shaders{};
 	std::array<rendering::PipelineHandle, 2> m_pipelines{};
 
 	rendering::assets::MeshShaderVariants m_meshShaders;

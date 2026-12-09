@@ -271,11 +271,10 @@ struct VertexFactoryBinding
 	std::vector<MaterialParameter> overrides;
 };
 
-// Bind the PassShader and override parameters for a single object.
-// Current implementation is a temporary bridge to the future PassShader system.
+// Named constants provided by a pass for one draw.
 struct PassDrawParameters
 {
-	std::optional<std::uint32_t> selectionId;
+	std::vector<MaterialParameter> overrides;
 };
 
 // Override settings for drawing a single object.

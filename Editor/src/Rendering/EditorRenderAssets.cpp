@@ -1,5 +1,4 @@
 #include "EditorRenderAssets.h"
-#include "RendererAssets/AssetFiles.h"
 #include "Engine/Actor/ActorHierarchyActivity.h"
 #include "EditorShaderLoader.h"
 #include "Engine/Scene/SceneBase.h"
@@ -58,12 +57,6 @@ EditorRenderAssets::~EditorRenderAssets()
 			const auto result = m_renderer.DestroyPipeline(handle);
 			(void)result;
 		}
-	}
-
-	if (m_skinnedMaskPipeline != rendering::PipelineHandle{})
-	{
-		const auto result = m_renderer.DestroyPipeline(m_skinnedMaskPipeline);
-		(void)result;
 	}
 
 	for (const auto handle : m_shaders)
@@ -126,10 +119,22 @@ rendering::Result EditorRenderAssets::RegisterPipeline(
 	return registration.result;
 }
 
-rendering::Result EditorRenderAssets::Initialize(
-	const std::filesystem::path& shaderDirectory,
-	rendering::ShaderHandle skinnedVertex)
+rendering::Result EditorRenderAssets::Initialize(const std::filesystem::path& shaderDirectory)
 {
+	//---------------------------------------------------------------------------------
+	// Register the editor's auxiliary pass shaders for selection and picking.
+	//---------------------------------------------------------------------------------
+	const auto selectionPasses = RegisterEditorSelectionPassShaders(
+		m_renderer,
+		shaderDirectory,
+		shaderDirectory / "MeshVariants",
+		m_selectionPassShaders);
+
+	if (!selectionPasses.IsSuccess())
+	{
+		return selectionPasses;
+	}
+
 	//---------------------------------------------------------------------------------
 	// Register vertex shaders (Renderer built-in) for the editor's auxiliary passes.
 	//---------------------------------------------------------------------------------
@@ -190,25 +195,6 @@ rendering::Result EditorRenderAssets::Initialize(
 			return registered;
 		}
 	}
-
-	//---------------------------------------------------------------------------------
-	// Register a pipeline for selection mask rendering of skinned meshes.
-	// This is a special case because the vertex shader is provided externally.
-	//---------------------------------------------------------------------------------
-	rendering::PipelineDesc skinnedMask;
-	skinnedMask.vertexShader = skinnedVertex;
-	skinnedMask.inputLayout = rendering::assets::SkinnedMeshVertexLayout();
-	skinnedMask.pixelShader = m_shaders[vsCount];
-	skinnedMask.depth = rendering::DepthMode::Disabled;
-	skinnedMask.cull = rendering::CullMode::None;
-	const auto skinnedMaskRegistration = m_renderer.RegisterPipeline(skinnedMask);
-	
-	if (!skinnedMaskRegistration.result.IsSuccess())
-	{
-		return skinnedMaskRegistration.result;
-	}
-	
-	m_skinnedMaskPipeline = skinnedMaskRegistration.handle;
 
 	//---------------------------------------------------------------------------------
 	// Create render target textures for scene color.
@@ -278,18 +264,11 @@ rendering::Result EditorRenderAssets::Initialize(
 	// Register pipelines for picking Actor IDs.
 	//---------------------------------------------------------------------------------
 	
-	// Standard geometry, textured quad, skinned geometry.
-	// All built-in inputs are shared with the editor's auxiliary passes.
+	// Fixed pipelines for objects that have no registered Vertex Factory.
 	for (std::size_t index = 0; index < m_pickingPipelines.size(); ++index)
 	{
 		rendering::PipelineDesc description;
-		description.vertexShader = index == 2 ? skinnedVertex : m_pickingShaders[0];
-
-		if (index == 2)
-		{
-			description.inputLayout = rendering::assets::SkinnedMeshVertexLayout();
-		}
-
+		description.vertexShader = m_pickingShaders[0];
 		description.pixelShader = m_pickingShaders[index == 1 ? 2 : 1];
 		description.cull = rendering::CullMode::None;
 		description.depth = rendering::DepthMode::ReadOnly;
@@ -433,6 +412,7 @@ rendering::Result EditorRenderAssets::AppendSelection(
 	mask.id = 10;
 	mask.sourceViewId = sourceView;
 	mask.name = "Editor.SelectionMask";
+	mask.passShader = m_selectionPassShaders.mask;
 	mask.stage = canvasPreview ? rendering::AuxiliaryStage::AfterOverlay : rendering::AuxiliaryStage::BeforeDisplayTransform;
 	mask.colorOutput = m_selectionMask;
 	mask.colorLoad = rendering::AuxiliaryColorLoad::Clear;
@@ -446,13 +426,19 @@ rendering::Result EditorRenderAssets::AppendSelection(
 			continue;
 		}
 
+		if (record.objectIndex >= frame.objects.size())
+		{
+			return Failure("AppendSelection: invalid render object index.");
+		}
+
 		rendering::AuxiliaryDraw draw;
 		draw.objectIndex = record.objectIndex;
-		const std::size_t maskPipelineIndex = record.alphaMask ? 1 : 0;
-		draw.pipelineOverride = m_pipelines[maskPipelineIndex];
-		if (record.skinned)
+		const auto& object = frame.objects[record.objectIndex];
+		
+		if (object.vertexFactoryBinding.handle == rendering::VertexFactoryHandle{})
 		{
-			draw.pipelineOverride = m_skinnedMaskPipeline;
+			const std::size_t maskPipelineIndex = record.alphaMask ? 1 : 0;
+			draw.pipelineOverride = m_pipelines[maskPipelineIndex];
 		}
 
 		mask.draws.push_back(draw);
@@ -509,6 +495,7 @@ rendering::Result EditorRenderAssets::AppendPicking(
 	pass.id = PickingPassId;
 	pass.sourceViewId = sourceView;
 	pass.name = "Editor.Picking";
+	pass.passShader = m_selectionPassShaders.picking;
 
 	// The timing of picking pass is depend on the kind of view.
 	pass.stage = 
@@ -552,17 +539,25 @@ rendering::Result EditorRenderAssets::AppendPicking(
 			ids.push_back(record.actorGuid);
 		}
 
-		// The existing pipelines cover solid, alpha-masked, and skinned draws.
-		std::size_t pipelineIndex = record.alphaMask ? 1 : 0;
-		if (record.skinned)
+		if (record.objectIndex >= frame.objects.size())
 		{
-			pipelineIndex = 2;
+			return Failure("AppendPicking: invalid render object index.");
 		}
 
 		rendering::AuxiliaryDraw draw;
 		draw.objectIndex = record.objectIndex;
-		draw.pipelineOverride = m_pickingPipelines[pipelineIndex];
-		draw.passParameters.selectionId = entry->second;
+		const auto& object = frame.objects[record.objectIndex];
+
+		if (object.vertexFactoryBinding.handle == rendering::VertexFactoryHandle{})
+		{
+			const std::size_t pipelineIndex = record.alphaMask ? 1 : 0;
+			draw.pipelineOverride = m_pickingPipelines[pipelineIndex];
+		}
+
+		rendering::MaterialParameter selectionId;
+		selectionId.name = "SelectionId";
+		selectionId.value = entry->second;
+		draw.passParameters.overrides.push_back(selectionId);
 		pass.draws.push_back(draw);
 	}
 

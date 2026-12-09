@@ -7,12 +7,9 @@ enum class AssetType
 	Audio,
 	ActorImprint,
 	Scene,
-	//Material,
-	//Shader,
-	//Font,
 	AnimationClip,
-	//Scene,
-	//Script,
+	MaterialShader,
+	Material,
 	Unknown
 };
 

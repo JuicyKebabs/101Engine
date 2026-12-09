@@ -18,6 +18,10 @@
 namespace rendering::detail
 {
 
+// Reserved register for material constants and pass draw constants.
+inline constexpr std::uint32_t kMaterialConstantRegister = 5;
+inline constexpr std::uint32_t kPassDrawConstantRegister = 6;
+
 // Stores the compiled shader bytecode and metadata for a shader resource.
 struct ShaderContent
 {
@@ -41,6 +45,7 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 Result ValidateMaterial(const MaterialDesc& desc);
 
 Result ValidateMaterialParameters(std::span<const MaterialParameter> parameters);
+Result ValidatePassDrawParameters(std::span<const MaterialParameter> parameters);
 
 const MaterialParameter* FindParameter(
 	std::span<const MaterialParameter> parameters,

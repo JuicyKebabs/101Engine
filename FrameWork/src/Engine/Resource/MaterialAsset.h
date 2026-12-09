@@ -1,0 +1,33 @@
+#pragma once
+
+#include "Engine/Core/GUID/Guid.h"
+#include "Renderer/DrawTypes.h"
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <variant>
+#include <vector>
+
+using MaterialAssetValue = std::variant<
+	float, rendering::Vector2, rendering::Vector3, rendering::Vector4,
+	std::int32_t, std::array<std::int32_t, 2>, std::array<std::int32_t, 3>, std::array<std::int32_t, 4>,
+	std::uint32_t, std::array<std::uint32_t, 2>, std::array<std::uint32_t, 3>, std::array<std::uint32_t, 4>,
+	bool, rendering::Matrix4x4, Guid>;
+
+struct MaterialAssetParameter
+{
+	std::string name;
+	MaterialAssetValue defaultValue;
+};
+
+struct MaterialAsset
+{
+	Guid shader;
+	rendering::MaterialRenderSettings renderSettings;
+	std::vector<MaterialAssetParameter> parameters;
+};
+
+rendering::Result LoadMaterialAsset(const std::filesystem::path& path, MaterialAsset& output);
+rendering::Result SaveMaterialAsset(const std::filesystem::path& path, const MaterialAsset& asset);

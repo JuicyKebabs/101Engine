@@ -49,16 +49,17 @@ Result RegisterMeshShaderVariants(
 		};
 
 	MeshShaderVariants candidate;
+	candidate.materialIncludes = {
+		getSource("Common.hlsli"),
+		getSource("MeshMaterialInterface.hlsli"),
+		getSource("BuiltinMeshSurface.hlsli")};
 
 	const auto registerMaterial =
 		[&](const char* name, MaterialShaderHandle& handle) -> Result
 		{
 			MaterialShaderDesc description;
 			description.source = getSource(name);
-			description.includes = {
-				getSource("Common.hlsli"),
-				getSource("MeshMaterialInterface.hlsli"),
-				getSource("BuiltinMeshSurface.hlsli")};
+			description.includes = candidate.materialIncludes;
 
 			const auto registered = renderer.RegisterMaterialShader(description);
 			handle = registered.handle;

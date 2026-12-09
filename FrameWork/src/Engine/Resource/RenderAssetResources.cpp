@@ -23,10 +23,9 @@ bool RenderAssetResources::Initialize(
 
 	try
 	{
-		const std::array<const char*, 3> shaderFiles{
+		const std::array<const char*, 2> shaderFiles{
 			"MeshVS.cso",
-			"TexturePS.cso",
-			"SkinnedMeshVS.cso" };
+			"TexturePS.cso"};
 
 		for (std::size_t index = 0; index < shaderFiles.size(); ++index)
 		{
@@ -41,7 +40,7 @@ bool RenderAssetResources::Initialize(
 			}
 
 			rendering::ShaderDesc description;
-			const bool isVertex = index != 1;
+			const bool isVertex = index == 0;
 			description.stage = isVertex ? rendering::ShaderStage::Vertex : rendering::ShaderStage::Pixel;
 			description.bytecode = bytes;
 
@@ -89,6 +88,8 @@ bool RenderAssetResources::Initialize(
 			rendering::assets::RegisterMeshShaderVariants(
 				renderer, absoluteShaderDirectory / "MeshVariants",
 				m_meshShaders);
+
+		if (!meshShaders.IsSuccess())
 		{
 			DBG("Mesh shader definitions: %s", meshShaders.message.c_str());
 			Finalize();

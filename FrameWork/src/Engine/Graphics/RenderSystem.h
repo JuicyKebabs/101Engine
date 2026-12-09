@@ -39,7 +39,6 @@ struct ExtractedObjectRecord
 	std::size_t objectIndex = 0;
 	Guid actorGuid;
 	bool alphaMask = false;
-	bool skinned = false;
 	rendering::ViewId viewId = 0;
 };
 

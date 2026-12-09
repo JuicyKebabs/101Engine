@@ -1,6 +1,7 @@
 #include "AssetManager.h"
 #include "RenderAssetResources.h"
 #include "BuiltinMeshAssets.h"
+#include "MaterialAsset.h"
 #include "Engine/Graphics/RenderData.h"
 #include "Engine/Core/Math/Math.h"
 #include "Engine/Core/Debug/Debug.h"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <type_traits>
 
 namespace
 {
@@ -59,6 +61,15 @@ void CheckDeviceFailure(const rendering::Result& result)
 		// Scene preparation must not disguise a stopped Device as a missing file.
 		throw std::runtime_error("Renderer device failure during Asset registration: " + result.message);
 	}
+}
+
+rendering::Result MaterialAssetFailure(const std::string& message)
+{
+	rendering::Result result;
+	result.succeeded = false;
+	result.message = message;
+
+	return result;
 }
 
 }
@@ -298,31 +309,33 @@ public:
 	}
 
 	template<class Description>
-	rendering::MaterialHandle Material(const Description & description)
+	rendering::ResourceRegistrationResult<rendering::MaterialHandle> Material(const Description& description)
 	{
-		rendering::MaterialHandle unavailable;
-
 		if (!m_owner.m_renderer)
 		{
+			rendering::ResourceRegistrationResult<rendering::MaterialHandle> unavailable;
+			unavailable.result = MaterialAssetFailure("Renderer is unavailable.");
+			
 			return unavailable;
 		}
 
 		m_newMaterials.reserve(m_newMaterials.size() + 1);
 		m_usage.materials.reserve(m_usage.materials.size() + 1);
 		m_usage.newMaterials.reserve(m_usage.newMaterials.size() + 1);
+
 		auto registration = m_owner.m_renderer->RegisterMaterial(description);
 		CheckDeviceFailure(registration.result);
 
 		if (!registration.result.IsSuccess())
 		{
 			DBG("Material registration: %s", registration.result.message.c_str());
-			return unavailable;
+			return registration;
 		}
 
 		m_newMaterials.push_back(registration.handle);
 		m_usage.materials.push_back(registration.handle);
 		m_usage.newMaterials.push_back(registration.handle);
-		return registration.handle;
+		return registration;
 	}
 
 private:
@@ -592,17 +605,182 @@ rendering::TextureHandle AssetManager::GetTextureHandle(SceneBase& scene, const 
 rendering::MaterialHandle AssetManager::RegisterSceneMaterial(SceneBase& scene, const rendering::MaterialDesc& description)
 {
 	AcquisitionBatch batch(*this, scene);
-	const rendering::MaterialHandle handle = batch.Material(description);
+	const auto registration = batch.Material(description);
 	batch.Commit();
-	return handle;
+	return registration.handle;
 }
 
 rendering::MaterialHandle AssetManager::RegisterSceneMaterial(SceneBase& scene, const rendering::ShaderMaterialDesc& description)
 {
 	AcquisitionBatch batch(*this, scene);
-	const rendering::MaterialHandle handle = batch.Material(description);
+	const auto registration = batch.Material(description);
 	batch.Commit();
-	return handle;
+	return registration.handle;
+}
+
+rendering::ResourceRegistrationResult<rendering::MaterialShaderHandle> AssetManager::AcquireMaterialShader(const AssetEntry& entry)
+{
+	rendering::ResourceRegistrationResult<rendering::MaterialShaderHandle> registration;
+	
+	// Check if the shader is already loaded and cached
+	const auto cached = m_loadedMaterialShaders.find(entry.guid);
+
+	if (cached != m_loadedMaterialShaders.end())
+	{
+		registration.handle = cached->second;
+		return registration;
+	}
+
+	// Load the shader source code from the asset file to byte array.
+	std::vector<std::byte> sourceBytes;
+	const auto root = std::filesystem::path(m_assetRoot);
+	const auto relativePath = std::filesystem::u8path(entry.relativePath);
+	const auto loaded = rendering::assets::LoadShader(root, relativePath, sourceBytes);
+
+	if (!loaded.IsSuccess())
+	{
+		registration.result = MaterialAssetFailure("AssetManager: Failed to load material shader: " + loaded.message);
+		return registration;
+	}
+
+	rendering::MaterialShaderDesc description;
+	description.source.logicalPath = "ProjectMaterial-" + entry.guid.ToString() + ".hlsl";
+	description.source.text.assign(reinterpret_cast<const char*>(sourceBytes.data()), sourceBytes.size());
+	description.includes = m_renderAssets->MeshShaders().materialIncludes;
+
+	// Allocate the cache slot before registering a definition owned by Renderer.
+	const auto slot = m_loadedMaterialShaders.try_emplace(entry.guid).first;
+	registration = m_renderer->RegisterMaterialShader(description);
+
+	if (!registration.result.IsSuccess())
+	{
+		m_loadedMaterialShaders.erase(slot);
+		CheckDeviceFailure(registration.result);
+
+		return registration;
+	}
+
+	// Cache the handle for future acquisitions.
+	slot->second = registration.handle;
+	return registration;
+}
+
+rendering::ResourceRegistrationResult<rendering::MaterialHandle> AssetManager::RegisterSceneMaterialAsset(SceneBase& scene, const Guid& guid)
+{
+	rendering::ResourceRegistrationResult<rendering::MaterialHandle> registration;
+	const AssetEntry* entry = GetAssetEntry(guid);
+
+	if (!entry || entry->type != AssetType::Material)
+	{
+		registration.result = MaterialAssetFailure("AssetManager: Invalid material asset GUID: " + guid.ToString());
+		return registration;
+	}
+
+	if (!m_renderer ||
+		!m_renderAssets ||
+		m_renderAssets->MeshShaders().materialIncludes.empty())
+	{
+		registration.result = MaterialAssetFailure("AssetManager: Renderer or MeshShaders unavailable for material registration.");
+		return registration;
+	}
+
+	const auto path = std::filesystem::path(m_assetRoot) / std::filesystem::u8path(entry->relativePath);
+	
+	// Load the material asset from the file or cache.
+	MaterialAsset asset;
+	registration.result = LoadMaterialAsset(path, asset);
+
+	if (!registration.result.IsSuccess())
+	{
+		return registration;
+	}
+
+	// Acquire the material shader associated with the material asset.
+	const AssetEntry* shaderEntry = GetAssetEntry(asset.shader);
+
+	if (!shaderEntry || shaderEntry->type != AssetType::MaterialShader)
+	{
+		registration.result =
+			MaterialAssetFailure(
+				"AssetManager: " + entry->relativePath +
+				": expected a Material Shader: " + asset.shader.ToString());
+		return registration;
+	}
+
+	AcquisitionBatch batch(*this, scene);
+	rendering::ShaderMaterialDesc description;
+	description.renderSettings = asset.renderSettings;
+	description.parameters.reserve(asset.parameters.size());
+
+	// Collect the material parameters, resolving any texture GUIDs to TextureHandles.
+	for (const MaterialAssetParameter& parameter : asset.parameters)
+	{
+		rendering::MaterialParameter runtimeParameter;
+		runtimeParameter.name = parameter.name;
+
+		// Resolve the texture GUID to a TextureHandle if the default value is a GUID.
+		if (const auto* texture = std::get_if<Guid>(&parameter.defaultValue))
+		{
+			const AssetEntry* textureEntry = GetAssetEntry(*texture);
+
+			if (!textureEntry || textureEntry->type != AssetType::Texture)
+			{
+				registration.result =
+					MaterialAssetFailure(
+						"AssetManager: " + entry->relativePath +
+						": expected a Texture Asset: " + texture->ToString());
+				return registration;
+			}
+
+			const auto handle = batch.Texture(*texture);
+
+			if (handle == rendering::TextureHandle{})
+			{
+				registration.result =
+					MaterialAssetFailure(
+						"AssetManager: " + entry->relativePath +
+						": failed to acquire Texture Asset: " + texture->ToString());
+				return registration;
+			}
+
+			runtimeParameter.value = handle;
+		}
+		else
+		{
+			std::visit(
+				[&](const auto& value)
+				{
+					// The default value is not a GUID, so we can assign it directly to the runtime parameter.
+					if constexpr (!std::is_same_v<std::decay_t<decltype(value)>, Guid>)
+					{
+						runtimeParameter.value = value;
+					}
+				},
+				parameter.defaultValue);
+		}
+
+		description.parameters.push_back(std::move(runtimeParameter));
+	}
+
+	// Register the material shader and acquire its handle.
+	const auto shader = AcquireMaterialShader(*shaderEntry);
+
+	if (!shader.result.IsSuccess())
+	{
+		registration.result = shader.result;
+		return registration;
+	}
+
+	description.shader = shader.handle;
+	registration = batch.Material(description);
+
+	if (registration.result.IsSuccess())
+	{
+		// Commit the batch to finalize the material registration.
+		batch.Commit();
+	}
+
+	return registration;
 }
 
 void AssetManager::ReleaseScene(const SceneBase* scene) noexcept

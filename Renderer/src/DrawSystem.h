@@ -109,6 +109,7 @@ struct DrawInputs
 	std::optional<DepthMode> depthOverride;
 	GeometryContent* geometry = nullptr;
 	std::vector<MaterialParameter> parameters;
+	std::vector<MaterialParameter> passParameters;
 	PipelineContent* pipeline = nullptr;
 	ShaderContent* vertexShader = nullptr;
 	ShaderContent* pixelShader = nullptr;

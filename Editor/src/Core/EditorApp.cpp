@@ -1476,8 +1476,7 @@ bool EditorApp::InitInstance()
 	// shaders or resources needed for the editor UI and scene rendering or debugging tools.
 	m_editorRenderAssets = std::make_unique<EditorRenderAssets>(*m_pRenderer);
 
-	if (!CheckRenderingResult(m_editorRenderAssets->Initialize(
-		SHADER_DIRECTORY, m_renderAssets->SkinnedMeshVertexShader())))
+	if (!CheckRenderingResult(m_editorRenderAssets->Initialize(SHADER_DIRECTORY)))
 	{
 		return false;
 	}
