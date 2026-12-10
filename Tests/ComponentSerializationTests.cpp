@@ -167,7 +167,7 @@ namespace
 	{
 		const std::vector<std::string> typeNames{
 			"Transform", "RectTransform", "Camera", "Collider", "MeshRenderer",
-			"SpriteRenderer", "UIRenderer", "UIImage", "Canvas"
+			"SkinnedMeshRenderer", "SpriteRenderer", "UIRenderer", "UIImage", "Canvas"
 		};
 		bool allRegistered = true;
 		bool optionalRequirementsAreLimited = true;
@@ -181,10 +181,13 @@ namespace
 			{
 				if (property.GetSerializationMetadata()->requirement != PropertyRequirement::Optional) continue;
 				const std::string& path = property.GetPath().ToString();
+				const bool meshRenderer = typeName == "MeshRenderer" || typeName == "SkinnedMeshRenderer";
+				const bool optionalMaterial = meshRenderer && path == "/materialAssetId";
+				const bool optionalCanvasScale =
+					typeName == "Canvas" && (path == "/scaleMode" || path == "/matchWidthOrHeight");
+				const bool rendererCompatibilityField = path == "/sortOrderInCanvas" || path == "/castShadow";
 				optionalRequirementsAreLimited = optionalRequirementsAreLimited &&
-					(path == "/sortOrderInCanvas" || path == "/castShadow" ||
-					(typeName == "Canvas" &&
-						(path == "/scaleMode" || path == "/matchWidthOrHeight")));
+					(rendererCompatibilityField || optionalCanvasScale || optionalMaterial);
 			}
 		}
 

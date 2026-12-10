@@ -76,7 +76,11 @@ public:
 	RENDERER_API ResourceRegistrationResult<ShaderHandle> RegisterShader(const ShaderDesc& desc);
 	RENDERER_API ResourceRegistrationResult<PipelineHandle> RegisterPipeline(const PipelineDesc& desc);
 	RENDERER_API ResourceRegistrationResult<MaterialHandle> RegisterMaterial(const MaterialDesc& desc);
-	
+	RENDERER_API ResourceRegistrationResult<MaterialShaderHandle> RegisterMaterialShader(const MaterialShaderDesc& desc);
+	RENDERER_API ResourceRegistrationResult<VertexFactoryHandle> RegisterVertexFactory(const VertexFactoryDesc& desc);
+	RENDERER_API ResourceRegistrationResult<PassShaderHandle> RegisterPassShader(const PassShaderDesc& desc);
+	RENDERER_API ResourceRegistrationResult<MaterialHandle> RegisterMaterial(const ShaderMaterialDesc& desc);
+
 	// Destruction APIs for resources
 	RENDERER_API Result DestroyGeometry(GeometryHandle handle);
 	RENDERER_API Result DestroyTexture(TextureHandle handle);
@@ -88,6 +92,7 @@ public:
 	RENDERER_API Result UpdateGeometry(GeometryHandle handle,const GeometryDesc& desc);
 	RENDERER_API Result UpdateTexture(TextureHandle handle, const TextureDesc& desc);
 	RENDERER_API Result UpdateMaterial(MaterialHandle handle, const MaterialDesc& desc);
+	RENDERER_API Result UpdateMaterial(MaterialHandle handle, const ShaderMaterialDesc& desc);
 	// Later imprementaion....
 	// RENDERER_API Result UpdatePipeline(PipelineHandle handle, const PipelineDesc& desc);
 	// RENDERER_API Result UpdateShader(ShaderHandle handle, const ShaderDesc& desc);

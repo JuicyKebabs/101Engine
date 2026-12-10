@@ -24,9 +24,7 @@ Result PrepareGeometryUpload(
 	// Validate the CPU geometry data
 	//--------------------------------------------------
 	if (cpuData.topology != PrimitiveTopology::TriangleList ||
-		cpuData.vertices.empty() ||
-		cpuData.vertices.size() > maxBytes / sizeof(MeshVertex) ||
-		cpuData.skinVertices.size() > maxBytes / sizeof(SkinVertex) ||
+		cpuData.streams.empty() ||
 		cpuData.indices.size() > maxBytes / sizeof(std::uint32_t))
 	{
 		return  { false, "Geometry CPU data is not supported." };
@@ -61,39 +59,30 @@ Result PrepareGeometryUpload(
 		//--------------------------------------------------
 		// Prepare vertex buffer
 		//--------------------------------------------------
-		Result result = prepareBuffer(
-			std::as_bytes(std::span{ cpuData.vertices }),
-			gpuData->vertices,
-			uploadData->vertices);
+		gpuData->vertexCount = cpuData.vertexCount;
+		gpuData->vertexBuffers.resize(cpuData.streams.size());
+		uploadData->vertexBuffers.resize(cpuData.streams.size());
 
-		if (!result.IsSuccess())
+		for (std::size_t index = 0; index < cpuData.streams.size(); ++index)
 		{
-			return result;
-		}
-
-		gpuData->vertexCount = static_cast<std::uint32_t>(cpuData.vertices.size());
-		gpuData->vertexView.BufferLocation = gpuData->vertices.GetNativeResource()->GetGPUVirtualAddress();
-		gpuData->vertexView.SizeInBytes = static_cast<UINT>(gpuData->vertices.GetSize());
-		gpuData->vertexView.StrideInBytes = static_cast<UINT>(sizeof(MeshVertex));
-
-		//--------------------------------------------------
-		// Prepare skin vertex buffer (if needed).
-		//--------------------------------------------------
-		if (!cpuData.skinVertices.empty())
-		{
-			result = prepareBuffer(
-				std::as_bytes(std::span{ cpuData.skinVertices }),
-				gpuData->skinVertices,
-				uploadData->skinVertices);
+			const auto& stream = cpuData.streams[index];
+			Buffer& destination = gpuData->vertexBuffers[index];
+			Result result = prepareBuffer(stream.bytes, destination, uploadData->vertexBuffers[index]);
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			gpuData->skinVertexView.BufferLocation = gpuData->skinVertices.GetNativeResource()->GetGPUVirtualAddress();
-			gpuData->skinVertexView.SizeInBytes = static_cast<UINT>(gpuData->skinVertices.GetSize());
-			gpuData->skinVertexView.StrideInBytes = static_cast<UINT>(sizeof(SkinVertex));
+			if (gpuData->vertexViews.size() <= stream.slot)
+			{
+				gpuData->vertexViews.resize(stream.slot + 1);
+			}
+
+			auto& view = gpuData->vertexViews[stream.slot];
+			view.BufferLocation = destination.GetNativeResource()->GetGPUVirtualAddress();
+			view.SizeInBytes = static_cast<UINT>(stream.bytes.size());
+			view.StrideInBytes = stream.stride;
 		}
 
 		//--------------------------------------------------
@@ -101,7 +90,7 @@ Result PrepareGeometryUpload(
 		//--------------------------------------------------
 		if (!cpuData.indices.empty())
 		{
-			result = prepareBuffer(
+			Result result = prepareBuffer(
 				std::as_bytes(std::span{ cpuData.indices }),
 				gpuData->indices,
 				uploadData->indices);
@@ -151,19 +140,17 @@ Result RecordGeometryUpload(
 	}
 
 	// Validate the buffer pairs for vertex.
-	if (!validPair(gpuData.vertices, uploadData.vertices))
+	if (gpuData.vertexBuffers.empty() || gpuData.vertexBuffers.size() != uploadData.vertexBuffers.size()) 
 	{
-		return { false, "RecordGeometryUpload: Invalid vertex buffer pair." };
+		return { false, "RecordGeometryUpload: Geometry vertex upload buffer counts do not match." };
 	}
 
-	// Validate the buffer pairs for skin vertices.
-	const bool hasSkinVertices = gpuData.skinVertexView.BufferLocation != 0;
-	const bool validSkinPair = validPair(gpuData.skinVertices, uploadData.skinVertices);
-	const bool skinBuffersPresent = gpuData.skinVertices.GetNativeResource() || uploadData.skinVertices.GetNativeResource();
-
-	if ((hasSkinVertices && !validSkinPair) || (!hasSkinVertices && skinBuffersPresent))
+	for (std::size_t index = 0; index < gpuData.vertexBuffers.size(); ++index)
 	{
-		return { false, "Geometry skin vertex upload buffers are inconsistent." };
+		if (!validPair(gpuData.vertexBuffers[index], uploadData.vertexBuffers[index]))
+		{
+			return { false, "RecordGeometryUpload: Geometry vertex upload buffer pair at index " + std::to_string(index) + " is invalid." };
+		}
 	}
 
 	// Validate the buffer pairs for indices.
@@ -199,23 +186,11 @@ Result RecordGeometryUpload(
 				finalState);
 		};
 
-	// Record the vertex buffer copy and transition.
-	Result result = recordBuffer(
-		gpuData.vertices,
-		uploadData.vertices,
-		D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-
-	if (!result.IsSuccess())
+	for (std::size_t index = 0; index < gpuData.vertexBuffers.size(); ++index)
 	{
-		return result;
-	}
-
-	// Record the skin vertex buffer copy and transition if present.
-	if (hasSkinVertices)
-	{
-		result = recordBuffer(
-			gpuData.skinVertices,
-			uploadData.skinVertices,
+		Result result = recordBuffer(
+			gpuData.vertexBuffers[index],
+			uploadData.vertexBuffers[index],
 			D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 
 		if (!result.IsSuccess())
@@ -226,7 +201,7 @@ Result RecordGeometryUpload(
 
 	if (indexed)
 	{
-		result = recordBuffer(
+		Result result = recordBuffer(
 			gpuData.indices,
 			uploadData.indices,
 			D3D12_RESOURCE_STATE_INDEX_BUFFER);

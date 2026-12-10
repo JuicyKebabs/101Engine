@@ -65,18 +65,39 @@ int main()
 	valid &= Check(secondSnapshot.revision == 2, "Successful update increments revision");
 	valid &= Check(secondSnapshot.boundsRadius > firstSnapshot.boundsRadius, "Bounds and revision update together");
 
-	std::array<rendering::SkinVertex, 3> influences{};
-	description.skinVertices = std::span(influences).first(2);
+	std::array<float, 3> weights{};
+	rendering::VertexStreamDesc stream;
+	stream.slot = 5;
+	stream.stride = sizeof(float);
+	stream.bytes = std::as_bytes(std::span(weights).first(2));
+	description.streams = std::span(&stream, 1);
 	valid &= Check(!renderer.UpdateGeometry(registration.handle, description).IsSuccess(), "Reject mismatched stream length");
 
-	description.skinVertices = influences;
-	influences[0].boneWeights[0] = -0.5f;
-	valid &= Check(!renderer.UpdateGeometry(registration.handle, description).IsSuccess(), "Reject negative skin weights");
+	stream.bytes = std::as_bytes(std::span(weights));
+	stream.stride = 0;
+	valid &= Check(!renderer.UpdateGeometry(registration.handle, description).IsSuccess(), "Reject zero stride");
 
-	influences[0].boneWeights[0] = 1.0f;
-	valid &= Check(renderer.UpdateGeometry(registration.handle, description).IsSuccess(), "Accept the second vertex stream");
-	valid &= Check(renderer.GetGeometryData(registration.handle, secondSnapshot).IsSuccess(), "Query Geometry with a skin stream");
+	stream.stride = sizeof(float);
+	stream.slot = 0;
+	valid &= Check(!renderer.UpdateGeometry(registration.handle, description).IsSuccess(), "Reject duplicate slot zero");
+
+	stream.slot = 5;
+	valid &= Check(renderer.UpdateGeometry(registration.handle, description).IsSuccess(), "Accept a sparse stream slot");
+	valid &= Check(renderer.GetGeometryData(registration.handle, secondSnapshot).IsSuccess(), "Query Geometry with an additional stream");
 	valid &= Check(secondSnapshot.revision == 3, "Only a valid second stream changes the revision");
+
+	rendering::GeometryDesc raw;
+	raw.streams = description.streams;
+	const auto rawRegistration = renderer.RegisterGeometry(raw);
+	rendering::GeometryData rawSnapshot;
+	valid &= Check(rawRegistration.result.IsSuccess(), "Register raw stream without MeshVertex");
+	valid &= Check(renderer.GetGeometryData(rawRegistration.handle, rawSnapshot).IsSuccess() &&
+		!rawSnapshot.hasBounds, "Raw geometry leaves bounds to the caller");
+
+	const std::array<std::uint32_t, 3> rawIndices{0, 1, 2};
+	raw.indices = rawIndices;
+	valid &= Check(renderer.UpdateGeometry(rawRegistration.handle, raw).IsSuccess(),
+		"Accept indices within the vertex count of a raw stream");
 
 	vertices[0].position.x = (std::numeric_limits<float>::quiet_NaN)();
 	valid &= Check(!renderer.UpdateGeometry(registration.handle, description).IsSuccess(), "Reject nonfinite update");

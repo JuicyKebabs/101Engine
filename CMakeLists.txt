@@ -24,7 +24,6 @@ add_subdirectory(Renderer)
 
 if(ENGINE101_BUILD_ENGINE OR ENGINE101_BUILD_RENDERER_SANDBOX)
     add_subdirectory(RendererAssets)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/FrameWork/cmake/FrameworkShaderAssets.cmake")
 
     # Application executables share the per-configuration runtime directory.
     if(ENGINE101_BUILD_ENGINE)
@@ -36,10 +35,12 @@ if(ENGINE101_BUILD_ENGINE OR ENGINE101_BUILD_RENDERER_SANDBOX)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${runtime_shader_directory}"
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_BINARY_DIR}/Renderer/shaders" "${runtime_shader_directory}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/FrameWork/shaders/MeshVariants" "${runtime_shader_directory}/MeshVariants"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${FRAMEWORK_SKINNING_SHADER}" "${runtime_shader_directory}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Renderer/shaders/Common.hlsli" "${runtime_shader_directory}/MeshVariants/Common.hlsli"
         VERBATIM)
-    add_dependencies(EngineShaderAssets RendererShaderAssets FrameworkShaderAssets)
+    add_dependencies(EngineShaderAssets RendererShaderAssets)
 endif()
 
 # Renderer専用実行環境

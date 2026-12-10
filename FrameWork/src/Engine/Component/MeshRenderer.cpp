@@ -216,7 +216,7 @@ bool MeshRenderer::ResolveReferences(SceneBase& scene)
 {
 	if (!m_pendingMeshAssetId)
 	{
-		return true;
+		return m_materialAsset.Resolve(GetOwner(), scene);
 	}
 
 	Actor* actor = GetOwner();
@@ -234,7 +234,7 @@ bool MeshRenderer::ResolveReferences(SceneBase& scene)
 	}
 
 	CommitMeshAssetState(std::move(prepared));
-	return true;
+	return m_materialAsset.Resolve(GetOwner(), scene);
 }
 
 Matrix4x4 MeshRenderer::BuildWorldMatrix(Transform* transform) const
@@ -354,22 +354,24 @@ bool MeshRenderer::SynchronizeRenderResources()
 		rendering::GeometryData snapshot;
 		const auto queried = context->pRenderer->GetGeometryData(renderTemplate.meshDesc.meshHandle, snapshot);
 
-		if (queried.IsSuccess() && snapshot.revision != renderTemplate.meshDesc.boundsRevision)
+		if (queried.IsSuccess() &&
+			snapshot.hasBounds &&
+			snapshot.revision != renderTemplate.meshDesc.boundsRevision)
 		{// Update the bounds in the render template if the revision has changed
 			renderTemplate.meshDesc.boundsCenter = snapshot.boundsCenter;
 			renderTemplate.meshDesc.boundsRadius = snapshot.boundsRadius;
 			renderTemplate.meshDesc.boundsRevision = snapshot.revision;
 			m_isProxyDirty = true;
 		}
-		else if (!queried.IsSuccess())
+		else if (!queried.IsSuccess() || !snapshot.hasBounds)
 		{// If the geometry data is not available, reset the bounds to default values
 			renderTemplate.meshDesc.boundsRevision = 0;
 		}
 
 		if (context->pRenderAssets && renderTemplate.materialDesc.screen != screen)
 		{// Update the material description if the render space has changed
-			auto description = renderTemplate.materialDesc.description;
-			description.pipeline = context->pRenderAssets->MeshPipeline(screen);
+			auto description = renderTemplate.shaderMaterial;
+			description.renderSettings.depth = screen ? rendering::DepthMode::Disabled : rendering::DepthMode::ReadWrite;
 			const auto updated = context->pRenderer->UpdateMaterial(renderTemplate.materialDesc.handle, description);
 
 			if (!updated.IsSuccess())
@@ -377,7 +379,7 @@ bool MeshRenderer::SynchronizeRenderResources()
 				return false;
 			}
 
-			renderTemplate.materialDesc.description = std::move(description);
+			renderTemplate.shaderMaterial = std::move(description);
 			renderTemplate.materialDesc.screen = screen;
 		}
 	}

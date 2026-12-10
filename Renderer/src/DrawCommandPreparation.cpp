@@ -163,6 +163,7 @@ Result DrawResources::PrepareConstantBindings(
 
 	std::array<float, 4> frameConstants{};
 	frameConstants[0] = frame.time;
+
 	Vector4 passConstants;
 	passConstants.x = 1;
 	passConstants.y = 1;
@@ -176,7 +177,7 @@ Result DrawResources::PrepareConstantBindings(
 		return std::as_bytes(values);
 	};
 
-	std::vector<std::byte> materialConstants;
+	std::vector<std::byte> drawConstants;
 	UINT rootIndex = 0;
 
 	for (const auto& buffer : inputs.pipeline->layout.constants)
@@ -201,16 +202,21 @@ Result DrawResources::PrepareConstantBindings(
 			constantBytes = bytes(objectConstants);
 			break;
 
-		case 5:
+		case kMaterialConstantRegister:
+		case kPassDrawConstantRegister:
 		{
-			Result result = PackMaterial(buffer, inputs.material->desc, materialConstants);
+			const auto& parameters =
+				buffer.binding == kPassDrawConstantRegister ?
+				inputs.passParameters : inputs.parameters;
+
+			Result result = PackDrawConstants(buffer, parameters, drawConstants);
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			constantBytes = materialConstants;
+			constantBytes = drawConstants;
 			break;
 		}
 		default:
@@ -220,7 +226,7 @@ Result DrawResources::PrepareConstantBindings(
 		backend::ConstantAllocation allocation;
 
 		// Only frame/View/light/pass bindings may share one allocation inside this View preparation call.
-		// Object and Material constants need their own ranges. The cache is recreated for the next View.
+		// Draw-dependent constants need their own ranges. The cache is recreated for the next View.
 		const bool isCommonBuffer = buffer.binding < commonAllocations.size();
 
 		if (isCommonBuffer && commonAllocations[buffer.binding].gpuAddress)
@@ -278,7 +284,7 @@ Result DrawResources::PrepareSrvBindings(
 		{
 			const backend::StructuredBufferGpuData* gpuData = nullptr;
 
-			Result resolved = ResolveStructuredBuffer(inputs.material->desc, requirement, gpuData);
+			Result resolved = ResolveStructuredBuffer(inputs.parameters, requirement, gpuData);
 		
 			if (!resolved.IsSuccess())
 			{
@@ -307,7 +313,7 @@ Result DrawResources::PrepareSrvBindings(
 		//-------------------------------------------------
 		// Sampling texture kinds are resolved to the same owner that declaration imported.
 		SampledTexture sampled;
-		Result resolved = drawContext.ResolveSample(inputs.material->desc, requirement, sampled, pass);
+		Result resolved = drawContext.ResolveSample(inputs.parameters, requirement, sampled, pass);
 
 		if (!resolved.IsSuccess())
 		{
@@ -443,8 +449,8 @@ Result DrawResources::PrepareCommands(
 		}
 		else
 		{// Non-procedural draws.
-			command.m_packet.vertices = inputs.geometry->gpuData->vertexView;
-			command.m_packet.skinVertices = inputs.geometry->gpuData->skinVertexView;
+			command.m_packet.vertexViews = inputs.geometry->gpuData->vertexViews;
+			command.m_packet.vertexCount = inputs.geometry->gpuData->vertexCount;
 			command.m_packet.indices = inputs.geometry->gpuData->indexView;
 
 			const bool indexed = inputs.geometry->gpuData->indexCount != 0;

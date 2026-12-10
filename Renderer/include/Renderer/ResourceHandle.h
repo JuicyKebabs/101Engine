@@ -21,6 +21,9 @@ struct RenderTargetTextureTag;
 struct ShaderTag;
 struct PipelineTag;
 struct MaterialTag;
+struct MaterialShaderTag;
+struct VertexFactoryTag;
+struct PassShaderTag;
 struct BufferTag;
 struct ReadbackTag;
 
@@ -49,6 +52,9 @@ using RenderTargetTextureHandle = detail::ResourceHandle<detail::RenderTargetTex
 using ShaderHandle = detail::ResourceHandle<detail::ShaderTag>;
 using PipelineHandle = detail::ResourceHandle<detail::PipelineTag>;
 using MaterialHandle = detail::ResourceHandle<detail::MaterialTag>;
+using MaterialShaderHandle = detail::ResourceHandle<detail::MaterialShaderTag>;
+using VertexFactoryHandle = detail::ResourceHandle<detail::VertexFactoryTag>;
+using PassShaderHandle = detail::ResourceHandle<detail::PassShaderTag>;
 using BufferHandle = detail::ResourceHandle<detail::BufferTag>;
 using ReadbackHandle = detail::ResourceHandle<detail::ReadbackTag>;
 

@@ -33,15 +33,12 @@ struct RenderViewPolicy
 	bool canvasPreview = false;
 };
 
-// Temporary Engine-side metadata for Editor extraction. It points into live
-// Components only while the host builds this Frame, and is never submitted.
+// Temporary Engine-side metadata for Editor extraction.
 struct ExtractedObjectRecord
 {
 	std::size_t objectIndex = 0;
 	Guid actorGuid;
-	const ComponentMaterialState* material = nullptr;
 	bool alphaMask = false;
-	bool skinned = false;
 	rendering::ViewId viewId = 0;
 };
 
@@ -49,10 +46,12 @@ class RenderSystem
 {
 public:
 	explicit RenderSystem(SceneBase* scene = nullptr) : m_scene(scene) {}
+
 	void Register(MeshRenderer* renderer);
 	void Register(SkinnedMeshRenderer* renderer);
 	void Register(SpriteRenderer* renderer);
 	void Register(UIRenderer* renderer);
+
 	void Unregister(MeshRenderer* renderer);
 	void Unregister(SkinnedMeshRenderer* renderer);
 	void Unregister(SpriteRenderer* renderer);

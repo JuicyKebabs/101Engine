@@ -13,6 +13,7 @@
 #include "Backend/Backend.h"
 #include "Backend/PipelineGpu.h"
 #include "Renderer/FrameRenderData.h"
+#include "Renderer/ShaderVariants.h"
 
 #include <array>
 
@@ -27,6 +28,39 @@ namespace rendering::detail
 {
 
 class FrameDrawContext;
+
+struct ShaderVariantKey
+{
+	MaterialShaderHandle material;
+	VertexFactoryHandle vertexFactory;
+	PassShaderHandle pass;
+
+	bool operator==(const ShaderVariantKey& other) const noexcept = default;
+};
+
+struct ShaderVariantRequest
+{
+	ShaderVariantKey key;
+	MaterialRenderSettings settings;
+
+	bool operator==(const ShaderVariantRequest& other) const
+	{
+		return
+			key == other.key &&
+			settings.blend == other.settings.blend &&
+			settings.depth == other.settings.depth &&
+			settings.cull == other.settings.cull &&
+			settings.fill == other.settings.fill;
+	}
+};
+
+struct ShaderVariant
+{
+	ShaderHandle vertex;
+	ShaderHandle pixel;
+
+	bool operator==(const ShaderVariant& other) const noexcept = default;
+};
 
 struct Pipelinekey
 {
@@ -63,6 +97,8 @@ struct MaterialContent
 {
 	std::uint64_t revision = 1;
 	MaterialDesc desc;
+	MaterialShaderHandle shader;
+	MaterialRenderSettings renderSettings;
 };
 
 // One lookup's borrowed results. Never stored as a second array of RenderObjects.
@@ -72,7 +108,8 @@ struct DrawInputs
 	bool geometrySubstituted = false;
 	std::optional<DepthMode> depthOverride;
 	GeometryContent* geometry = nullptr;
-	MaterialContent* material = nullptr;
+	std::vector<MaterialParameter> parameters;
+	std::vector<MaterialParameter> passParameters;
 	PipelineContent* pipeline = nullptr;
 	ShaderContent* vertexShader = nullptr;
 	ShaderContent* pixelShader = nullptr;
@@ -98,7 +135,10 @@ using RenderList = std::vector<std::size_t>;
 class DrawResources
 {
 public:
-	explicit DrawResources(std::uint32_t owner) :
+	explicit DrawResources(
+		std::uint32_t owner,
+		ShaderVariantBytecodeProvider bytecodeProvider)
+		:
 		m_geometryResources(owner),
 		m_textureResources(owner),
 		m_renderTargetResources(owner),
@@ -106,7 +146,11 @@ public:
 		m_shaderResources(owner),
 		m_pipelineResources(owner),
 		m_materialResources(owner),
-		m_bufferResources(owner) {}
+		m_materialShaderDefinitions(owner),
+		m_vertexFactoryDefinitions(owner),
+		m_passShaderDefinitions(owner),
+		m_bufferResources(owner),
+		m_variantBytecodeProvider(std::move(bytecodeProvider)) {}
 
 	// The Renderer owns the resident fallback resources, which are never destroyed.
 	Result InitializeFallbacks();
@@ -124,6 +168,10 @@ public:
 	ResourceRegistrationResult<ShaderHandle> Register(const ShaderDesc& desc);
 	ResourceRegistrationResult<PipelineHandle> Register(const PipelineDesc& desc);
 	ResourceRegistrationResult<MaterialHandle> Register(const MaterialDesc& desc);
+	ResourceRegistrationResult<MaterialHandle> Register(const ShaderMaterialDesc& desc);
+	ResourceRegistrationResult<MaterialShaderHandle> Register(const MaterialShaderDesc& desc);
+	ResourceRegistrationResult<VertexFactoryHandle> Register(const VertexFactoryDesc& desc);
+	ResourceRegistrationResult<PassShaderHandle> Register(const PassShaderDesc& desc);
 
 	//------------------------------------------------------
 	// Resource update.
@@ -131,6 +179,7 @@ public:
 	Result Update(GeometryHandle handle, const GeometryDesc& desc) { return m_geometryResources.Update(handle, desc); }
 	Result Update(TextureHandle handle, const TextureDesc& desc) { return m_textureResources.Update(handle, desc); }
 	Result UpdateMaterial(MaterialHandle handle, const MaterialDesc& desc);
+	Result UpdateMaterial(MaterialHandle handle, const ShaderMaterialDesc& desc);
 
 	//------------------------------------------------------
 	// Structured buffer management.
@@ -145,7 +194,7 @@ public:
 		return m_bufferResources.UpdateStructuredBuffer(backend, handle, data);
 	}
 
-	Result ValidateStructuredBuffers(const MaterialDesc& material, const ShaderMetadata& layout);
+	Result ValidateStructuredBuffers(std::span<const MaterialParameter> parameters, const ShaderMetadata& layout);
 
 	//------------------------------------------------------
 	// Resource resolution and input validation.
@@ -155,21 +204,22 @@ public:
 		std::size_t objectIndex,
 		const DrawSettings& settings,
 		DrawInputs& inputs,
-		DrawDiagnostic& diagnostic);
+		DrawDiagnostic& diagnostic,
+		PipelineHandle defaultShadow = {});
 
 	Result ResolveTextureInput(
-		const MaterialDesc& material,
+		TextureHandle selectedHandle,
 		const ShaderResourceBinding& requirement,
 		TextureHandle& handle,
 		TextureContent*& content);
 	
 	Result ResolveStructuredBuffer(
-		const MaterialDesc& material,
+		std::span<const MaterialParameter> parameters,
 		const ShaderResourceBinding& requirement,
 		const backend::StructuredBufferGpuData*& outGpuData);
 
 	Result ResolveSampledTexture(
-		const MaterialDesc& material,
+		std::span<const MaterialParameter> parameters,
 		const ShaderResourceBinding& requirement,
 		SampledTexture& sampled);
 
@@ -199,8 +249,8 @@ public:
 	Result Destroy(GeometryHandle handle) { return m_geometryResources.Destroy(handle); }
 	Result Destroy(TextureHandle handle) { return m_textureResources.Destroy(handle); }
 	Result Destroy(RenderTargetTextureHandle handle) { return m_renderTargetResources.Destroy(handle); }
-	Result Destroy(ShaderHandle handle) { return m_shaderResources.Destroy(handle); }
-	Result Destroy(PipelineHandle handle) { return m_pipelineResources.Destroy(handle); }
+	Result Destroy(ShaderHandle handle);
+	Result Destroy(PipelineHandle handle);
 	Result Destroy(MaterialHandle handle) { return m_materialResources.Destroy(handle); }
 	Result Destroy(BufferHandle handle) { return m_bufferResources.Destroy(handle); }
 
@@ -246,6 +296,16 @@ public:
 
 	TextureReadbackRegistry& Readbacks() noexcept { return m_readbackResources; }
 
+	//------------------------------------------------------
+	// Shader variant management
+	//------------------------------------------------------
+	void CollectVariantRequest(
+		const RenderObject & object,
+		const DrawSettings& settings,
+		std::vector<ShaderVariantRequest>& requests);
+
+	void PrepareVariants(std::span<const ShaderVariantRequest> requests);
+
 private:
 	GeometryRegistry m_geometryResources;
 	TextureRegistry m_textureResources;
@@ -256,10 +316,54 @@ private:
 	VersionedRegistry<PipelineHandle, PipelineContent> m_pipelineResources;
 	VersionedRegistry<MaterialHandle, MaterialContent> m_materialResources;
 
+	template<class Desc>
+	struct Definition
+	{
+		Desc desc;
+	};
+
+	VersionedRegistry<MaterialShaderHandle, Definition<MaterialShaderDesc>> m_materialShaderDefinitions;
+	VersionedRegistry<VertexFactoryHandle, Definition<VertexFactoryDesc>> m_vertexFactoryDefinitions;
+	VersionedRegistry<PassShaderHandle, Definition<PassShaderDesc>> m_passShaderDefinitions;
+
+	std::vector<std::pair<ShaderVariantKey, ShaderVariant>> m_shaderVariants;
+	std::vector<std::pair<PipelineDesc, PipelineHandle>> m_sharedPipelines;
+
 	BufferRegistry m_bufferResources;
+
+	ShaderVariantBytecodeProvider m_variantBytecodeProvider;
+	std::vector<std::pair<ShaderVariantRequest, std::string>> m_variantPreparationErrors;
 
 private:
 	Result ValidateMaterialPipelines(const MaterialDesc& desc);
+
+	Result InitializeShaderMaterial(
+		const ShaderMaterialDesc& desc,
+		MaterialContent& content);
+	
+	Result GetVariantSources(
+		const ShaderVariantKey& key,
+		ShaderVariantSources& sources);
+	
+	std::optional<ShaderVariant> FindShaderVariant(const ShaderVariantKey& key) const;
+
+	Result GetVariantRequest(
+		const MaterialContent& material,
+		const RenderObject& object,
+		const DrawSettings& settings,
+		std::optional<ShaderVariantRequest>& request);
+
+	Result PrepareVariant(const ShaderVariantRequest& request);
+
+	ResourceRegistrationResult<PipelineHandle> RegisterVariantPipeline(
+		const ShaderVariantRequest& request,
+		const ShaderVariant& shaders);
+
+	std::string DescribeVariantFailure(
+		const ShaderVariantRequest& request,
+		const char* defaultMessage) const;
+
+	PipelineHandle FindVariantPipeline(const PipelineDesc& desc) const;
 
 	Result GetOrCreatePipelineVariant(
 		const DrawInputs& inputs,

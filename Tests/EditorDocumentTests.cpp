@@ -11,6 +11,7 @@
 #include "Engine/Actor/ActorFactory.h"
 #include "Engine/Actor/ActorTag.h"
 #include "Engine/Component/Camera.h"
+#include "Engine/Core/GUID/GuidGenerator.h"
 #include "Engine/Scene/SceneBase.h"
 #include "UI/DocumentTabBar.h"
 #include "imgui.h"
@@ -104,9 +105,11 @@ namespace
 
 	void TestSceneDocumentSaveAndDirtyState()
 	{
-		const std::filesystem::path path = "build/et15_scene_document_test.scene";
+		const auto directory = std::filesystem::temp_directory_path() /
+			("101EditorDocument-" + GuidGenerator::Generate().ToString());
+		std::filesystem::create_directory(directory);
+		const auto path = directory / "et15_scene_document_test.scene";
 		std::error_code error;
-		std::filesystem::remove(path, error);
 
 		SceneEditorDocument document(
 			MakeSavableScene(), path.string(), 1280, 720);
@@ -125,6 +128,7 @@ namespace
 			"successful save publishes the Scene and marks the Document clean");
 
 		std::filesystem::remove(path, error);
+		std::filesystem::remove(directory, error);
 	}
 
 	void TestActiveSwitchKeepsStateIsolated()

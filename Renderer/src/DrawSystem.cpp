@@ -1,6 +1,3 @@
-// Resource registration, input validation and Pipeline variant caching.
-// Command preparation lives in DrawCommandPreparation.cpp; native PSO creation belongs to Backend.
-
 #include "DrawSystem.h"
 #include "Backend/ApiResult.h"
 #include "Backend/PipelineGpu.h"
@@ -199,20 +196,35 @@ Result ValidateGeometrySelection(const RenderObject& object, const DrawInputs& i
 
 	const auto& geometry = inputs.geometry->cpuData;
 	const auto& vertexInputs = inputs.vertexShader->metadata.vertexInputs;
-	const bool requiresSkinVertices = std::any_of(
-		vertexInputs.begin(), vertexInputs.end(),
-		[](const ShaderVertexInput& input)
-		{
-			return input.semantic == "BLENDINDICES" || input.semantic == "BLENDWEIGHT";
-		});
 
-	if (requiresSkinVertices && geometry.skinVertices.empty())
+	for (const ShaderVertexInput& input : vertexInputs)
 	{
-		return Fail("The selected Vertex Shader requires the skin vertex stream.");
+		const auto* element = backend::FindVertexInputElement(inputs.pipeline->desc.inputLayout, input);
+		const std::string name = input.semantic + std::to_string(input.index);
+
+		if (!element)
+		{
+			return Fail("Vertex Shader input " + name + " is not in the Pipeline input layout.");
+		}
+
+		const auto stream = std::find_if(
+			geometry.streams.begin(), geometry.streams.end(),
+			[element](const auto& candidate) { return candidate.slot == element->slot; });
+
+		if (stream == geometry.streams.end())
+		{
+
+			return Fail("Vertex Shader input " + name + " is not satisfied by any Geometry stream.");
+		}
+
+		if (element->offset + element->components * 4 > stream->stride)
+		{
+			return Fail("Vertex Shader input " + name + " exceeds the Geometry stream stride.");
+		}
 	}
 
 	const bool indexed = !geometry.indices.empty();
-	const std::size_t availableCount = indexed ? geometry.indices.size() : geometry.vertices.size();
+	const std::size_t availableCount = indexed ? geometry.indices.size() : geometry.vertexCount;
 
 	if (object.drawRange.first > availableCount)
 	{
@@ -239,7 +251,7 @@ Result ValidateGeometrySelection(const RenderObject& object, const DrawInputs& i
 			const std::uint32_t rawIndex = geometry.indices[object.drawRange.first + index];
 			const std::int64_t vertexIndex = static_cast<std::int64_t>(rawIndex) + object.drawRange.baseVertex;
 
-			if (vertexIndex < 0 || static_cast<std::uint64_t>(vertexIndex) >= geometry.vertices.size())
+			if (vertexIndex < 0 || static_cast<std::uint64_t>(vertexIndex) >= geometry.vertexCount) 
 			{
 				return Fail("Index plus base vertex is outside the Geometry.");
 			}
@@ -247,6 +259,98 @@ Result ValidateGeometrySelection(const RenderObject& object, const DrawInputs& i
 	}
 
 	return {};
+}
+
+Result ResolveDrawParameters(
+	const MaterialDesc& material,
+	const RenderObject& object,
+	MaterialHandle selectedMaterial,
+	std::vector<MaterialParameter>& parameters)
+{
+	std::vector<MaterialParameter> resolved;
+
+	if (selectedMaterial == object.materialBinding.handle)
+	{
+		const auto& overrides = object.materialBinding.overrides;
+		Result checked = ValidateMaterialParameters(overrides);
+
+		if (!checked.IsSuccess())
+		{
+			return Fail("ResolveDrawParameters: " + checked.message);
+		}
+
+		resolved = overrides;
+	}
+
+	// Resolve the material parameters.
+	for (const auto& parameter : material.parameters)
+	{
+		if (!FindParameter(resolved, parameter.name))
+		{
+			resolved.push_back(parameter);
+		}
+	}
+
+	// Resolve the vertex factory parameters.
+	const auto& factoryOverrides = object.vertexFactoryBinding.overrides;
+	const Result checked = ValidateMaterialParameters(factoryOverrides);
+
+	if (!checked.IsSuccess())
+	{
+		return Fail("ResolveDrawParameters: Vertex Factory overrides:" + checked.message);
+	}
+
+	for (const auto& parameter : factoryOverrides)
+	{
+		if (FindParameter(resolved, parameter.name))
+		{
+			return Fail("ResolveDrawParameters: Material and Vertex Factory both supply parameter " + parameter.name);
+		}
+
+		resolved.push_back(parameter);
+	}
+
+	parameters = std::move(resolved);
+	return {};
+}
+
+template<class Handle>
+std::string FormatDefinitionHandle(Handle handle)
+{
+	return std::to_string(
+		handle.ownerId) + "/" +
+		std::to_string(handle.slotIndex) + "/" +
+		std::to_string(handle.generation);
+}
+
+std::string DescribeVariantKey(const ShaderVariantKey& key)
+{
+	return
+		"Material Shader " + FormatDefinitionHandle(key.material) +
+		", Vertex Factory " + FormatDefinitionHandle(key.vertexFactory) +
+		", Pass Shader " + FormatDefinitionHandle(key.pass);
+}
+
+PipelineDesc MakeVariantPipelineDesc(
+	const ShaderVariantRequest& request,
+	const ShaderVariant& shaders,
+	const VertexFactoryDesc& factory)
+{
+	PipelineDesc desc;
+	desc.vertexShader = shaders.vertex;
+	desc.pixelShader = shaders.pixel;
+	desc.blend = request.settings.blend;
+	desc.depth = request.settings.depth;
+	desc.cull = request.settings.cull;
+	desc.fill = request.settings.fill;
+	desc.inputLayout = factory.inputLayout;
+
+	return desc;
+}
+
+bool HasSource(const ShaderSource& source)
+{
+	return !source.logicalPath.empty() && !source.text.empty();
 }
 
 } // namespace
@@ -386,24 +490,17 @@ ResourceRegistrationResult<PipelineHandle> DrawResources::Register(const Pipelin
 		return {checked, {}};
 	}
 
-	auto fields = backend::VertexFields();
-
-	// Check if the VS requirnig correct vertex input.
-	for (const auto& input : vs->metadata.vertexInputs)
+	// Apply the standard MeshVertex layout if the Pipeline input layout is empty.
+	if (candidate->desc.inputLayout.empty())
 	{
-		bool mismatchVertex = std::none_of(
-				fields.begin(), fields.end(),
-				[&](const backend::VertexField& field)
-				{
-					return input.semantic == field.semantic &&
-						   input.components == field.count &&
-						   input.componentType == field.componentType;
-				});
+		candidate->desc.inputLayout = StandardMeshVertexLayout();
+	}
 
-		if (input.index != 0 || mismatchVertex)
-		{
-			return {{false, "RegisterPipeline: MeshVertex input mismatch: " + input.semantic}, {}};
-		}
+	checked = backend::ValidateVertexInputLayout(candidate->desc.inputLayout, vs->metadata.vertexInputs);
+
+	if (!checked.IsSuccess())
+	{
+		return {checked, {}};
 	}
 
 	const auto tables = std::count_if(
@@ -446,6 +543,70 @@ ResourceRegistrationResult<MaterialHandle> DrawResources::Register(const Materia
 	return m_materialResources.Register(std::move(candidate));
 }
 
+ResourceRegistrationResult<MaterialHandle> DrawResources::Register(const ShaderMaterialDesc& desc)
+{
+	auto content = std::make_unique<MaterialContent>();
+	Result initialized = InitializeShaderMaterial(desc, *content);
+
+	if (!initialized.IsSuccess())
+	{
+		return { initialized,{} };
+	}
+
+	return m_materialResources.Register(std::move(content));
+}
+
+ResourceRegistrationResult<MaterialShaderHandle> DrawResources::Register(const MaterialShaderDesc& desc)
+{
+	if (!HasSource(desc.source))
+	{
+		return { Fail("RegisterMaterialShader: Missing source code."),{} };
+	}
+
+	auto definition = std::make_unique<Definition<MaterialShaderDesc>>();
+	definition->desc = desc;
+
+	return m_materialShaderDefinitions.Register(std::move(definition));
+}
+
+ResourceRegistrationResult<VertexFactoryHandle> DrawResources::Register(const VertexFactoryDesc& desc)
+{
+	if (!HasSource(desc.source))
+	{
+		return { Fail("RegisterVertexFactory: Missing source code."),{} };
+	}
+
+	const Result layout = backend::ValidateVertexInputLayout(desc.inputLayout, {});
+
+	if (!layout.IsSuccess())
+	{
+		return { layout,{} };
+	}
+
+	auto definition = std::make_unique<Definition<VertexFactoryDesc>>();
+	definition->desc = desc;
+
+	return m_vertexFactoryDefinitions.Register(std::move(definition));
+}
+
+ResourceRegistrationResult<PassShaderHandle> DrawResources::Register(const PassShaderDesc& desc)
+{
+	if (!HasSource(desc.vertex.source) || desc.vertex.entryPoint.empty())
+	{
+		return { Fail("RegisterPassShader: Missing vertex source or entry point."),{} };
+	}
+
+	if (desc.pixel && (!HasSource(desc.pixel->source) || desc.pixel->entryPoint.empty()))
+	{
+		return { Fail("RegisterPassShader: Missing pixel source or entry point."),{} };
+	}
+
+	auto definition = std::make_unique<Definition<PassShaderDesc>>();
+	definition->desc = desc;
+
+	return m_passShaderDefinitions.Register(std::move(definition));
+}
+
 Result DrawResources::UpdateMaterial(MaterialHandle handle, const MaterialDesc& desc)
 {
 	Result checked = ValidateMaterial(desc);
@@ -468,23 +629,51 @@ Result DrawResources::UpdateMaterial(MaterialHandle handle, const MaterialDesc& 
 	return m_materialResources.Update(handle, std::move(candidate));
 }
 
+Result DrawResources::UpdateMaterial(MaterialHandle handle, const ShaderMaterialDesc& desc)
+{
+	auto content = std::make_unique<MaterialContent>();
+	Result initialized = InitializeShaderMaterial(desc, *content);
+
+	if (!initialized.IsSuccess())
+	{
+		return initialized;
+	}
+
+	return m_materialResources.Update(handle, std::move(content));
+}
+
+Result DrawResources::Destroy(ShaderHandle handle)
+{
+	for (const auto& entry : m_shaderVariants)
+	{
+		if (entry.second.vertex == handle ||
+			(entry.second.pixel != ShaderHandle{} && entry.second.pixel == handle))
+		{
+			return Fail("Destroy Shader: A published Variant Shader is retained until Renderer Finalize.");
+		}
+	}
+
+	return m_shaderResources.Destroy(handle);
+}
+
+Result DrawResources::Destroy(PipelineHandle handle)
+{
+	for (const auto& entry : m_sharedPipelines)
+	{
+		if (entry.second == handle)
+		{
+			return Fail("Destroy Pipeline: A shared Pipeline is retained until Renderer Finalize.");
+		}
+	}
+
+	return m_pipelineResources.Destroy(handle);
+}
+
 Result DrawResources::ResolveTextureInput(
-	const MaterialDesc& material, const ShaderResourceBinding& requirement,
+	TextureHandle selectedHandle,
+	const ShaderResourceBinding& requirement,
 	TextureHandle& handle, TextureContent*& content)
 {
-	const MaterialParameter* parameter = FindMaterialParameter(material, requirement.name);
-
-	if (!parameter)
-	{
-		return {false, "Missing Texture2D parameter: " + requirement.name};
-	}
-
-	if (!std::holds_alternative<TextureHandle>(parameter->value))
-	{
-		return {false, "Expected Texture2D parameter: " + requirement.name};
-	}
-
-	const TextureHandle selectedHandle = std::get<TextureHandle>(parameter->value);
 	// Invalid identity remains invalid. Only this draw's sampling source changes;
 	// the caller's Material and registration table retain their original values.
 	handle = selectedHandle;
@@ -505,22 +694,22 @@ Result DrawResources::ResolveTextureInput(
 }
 
 Result DrawResources::ResolveStructuredBuffer(
-	const MaterialDesc& material,
+	std::span<const MaterialParameter> parameters,
 	const ShaderResourceBinding& requirement,
 	const backend::StructuredBufferGpuData*& outGpuData)
 {
-	const auto* parameter = FindMaterialParameter(material, requirement.name);
+	const auto* parameter = FindParameter(parameters, requirement.name);
 
 	if (!parameter)
 	{
-		return Fail("Missing StructuredBuffer Material parameter: " + requirement.name);
+		return Fail("Missing StructuredBuffer parameter: " + requirement.name);
 	}
 
 	const auto* handle = std::get_if<BufferHandle>(&parameter->value);
 
 	if (!handle)
 	{
-		return Fail("StructuredBuffer Material type mismatch: " + requirement.name);
+		return Fail("StructuredBuffer parameter type mismatch: " + requirement.name);
 	}
 
 	Result resolved = m_bufferResources.Resolve(
@@ -537,7 +726,9 @@ Result DrawResources::ResolveStructuredBuffer(
 	return resolved;
 }
 
-Result DrawResources::ValidateStructuredBuffers(const MaterialDesc& material, const ShaderMetadata& layout)
+Result DrawResources::ValidateStructuredBuffers(
+	std::span<const MaterialParameter> parameters,
+	const ShaderMetadata& layout)
 {
 	for (const auto& resource : layout.resources)
 	{
@@ -548,7 +739,7 @@ Result DrawResources::ValidateStructuredBuffers(const MaterialDesc& material, co
 
 		const backend::StructuredBufferGpuData* gpuData = nullptr;
 
-		Result resolved = ResolveStructuredBuffer(material, resource, gpuData);
+		Result resolved = ResolveStructuredBuffer(parameters, resource, gpuData);
 
 		if (!resolved.IsSuccess())
 		{
@@ -562,11 +753,11 @@ Result DrawResources::ValidateStructuredBuffers(const MaterialDesc& material, co
 // Use the Material value's handle type to select the correct Registry owner.
 // This operation creates no read-only alias handle, descriptor ownership or duplicated GPU image.
 Result DrawResources::ResolveSampledTexture(
-	const MaterialDesc& material,
+	std::span<const MaterialParameter> parameters,
 	const ShaderResourceBinding& requirement,
 	SampledTexture& sampled)
 {
-	const MaterialParameter* parameter = FindMaterialParameter(material, requirement.name);
+	const MaterialParameter* parameter = FindParameter(parameters, requirement.name);
 
 	if (!parameter)
 	{
@@ -598,9 +789,16 @@ Result DrawResources::ResolveSampledTexture(
 		return {};
 	}
 
-	UploadedTextureInput texture;
-	Result resolved = ResolveTextureInput(material, requirement, texture.handle, texture.content);
+	const auto* handle = std::get_if<TextureHandle>(&parameter->value);
 
+	if (!handle)
+	{
+		return Fail("Texture2D Material type mismatch: " + requirement.name);
+	}
+
+	UploadedTextureInput texture;
+	Result resolved = ResolveTextureInput(*handle, requirement, texture.handle, texture.content);
+	
 	if (resolved.IsSuccess())
 	{
 		sampled = texture;
@@ -614,12 +812,16 @@ Result DrawResources::ResolveSampledTexture(
 // This strict leaf resolver never changes caller identities. FrameDrawContext
 // may retry with a scoped substitute after retaining the original failure cause.
 Result DrawResources::ResolveDrawInputs(
-	const RenderObject& object, std::size_t objectIndex,
-	const DrawSettings& settings, DrawInputs& inputs, DrawDiagnostic& diagnostic)
+	const RenderObject& object,
+	std::size_t objectIndex,
+	const DrawSettings& settings,
+	DrawInputs& inputs,
+	DrawDiagnostic& diagnostic,
+	PipelineHandle defaultShadow)
 {
 	diagnostic.objectIndex = objectIndex;
 	diagnostic.geometry = object.geometry;
-	diagnostic.material = settings.materialOverride.value_or(object.material);
+	diagnostic.material = settings.materialOverride.value_or(object.materialBinding.handle);
 
 	DrawInputs selected;
 	selected.depthOverride = settings.depthOverride;
@@ -647,16 +849,65 @@ Result DrawResources::ResolveDrawInputs(
 		diagnostic.geometryRevision = selected.geometry->revision;
 	}
 
-	selected.material = m_materialResources.FindForNewUse(diagnostic.material);
+	const auto* material = m_materialResources.FindForNewUse(diagnostic.material);
 
-	if (!selected.material)
+	if (!material)
 	{
 		return {false, "Material unavailable: " + m_materialResources.DescribeUnavailable(diagnostic.material)};
 	}
 
-	diagnostic.materialRevision = selected.material->revision;
+	diagnostic.materialRevision = material->revision;
 
-	diagnostic.pipeline = settings.pipelineOverride.value_or(selected.material->desc.pipeline);
+	if (settings.pipelineOverride)
+	{
+		diagnostic.pipeline = *settings.pipelineOverride;
+	}
+	else if (material->shader != MaterialShaderHandle{})
+	{
+		std::optional<ShaderVariantRequest> request;
+		Result requested = GetVariantRequest(*material, object, settings, request);
+
+		if (!requested.IsSuccess())
+		{
+			diagnostic.stage = "VariantResolve";
+			return requested;
+		}
+
+		const auto shaders = FindShaderVariant(request->key);
+
+		if (!shaders)
+		{
+			diagnostic.stage = "VariantResolve";
+			return Fail(DescribeVariantFailure(*request, "Shader Variant is not registered."));
+		}
+
+		const auto* factory = m_vertexFactoryDefinitions.FindForNewUse(request->key.vertexFactory);
+		const PipelineDesc description = MakeVariantPipelineDesc(*request, *shaders, factory->desc);
+		diagnostic.pipeline = FindVariantPipeline(description);
+
+		if (diagnostic.pipeline == PipelineHandle{})
+		{
+			diagnostic.stage = "VariantResolve";
+			return Fail(DescribeVariantFailure(*request, "Pipeline for the Variant and render settings is not registered."));
+		}
+
+		// The depth override is already represented by this logical Pipeline.
+		selected.depthOverride.reset();
+	}
+	else if (defaultShadow != PipelineHandle{})
+	{
+		diagnostic.pipeline = material->desc.shadowPipeline.value_or(defaultShadow);
+
+		if (material->desc.shadowPipeline)
+		{
+			selected.depthOverride.reset();
+		}
+	}
+	else
+	{
+		diagnostic.pipeline = material->desc.pipeline;
+	}
+
 	selected.pipeline = m_pipelineResources.FindForNewUse(diagnostic.pipeline);
 
 	if (!selected.pipeline)
@@ -664,7 +915,7 @@ Result DrawResources::ResolveDrawInputs(
 		return {false, "Pipeline unavailable: " + m_pipelineResources.DescribeUnavailable(diagnostic.pipeline)};
 	}
 
-	const DepthMode effectiveDepth = settings.depthOverride.value_or(selected.pipeline->desc.depth);
+	const DepthMode effectiveDepth = selected.depthOverride.value_or(selected.pipeline->desc.depth);
 
 	if (selected.pipeline->desc.blend == BlendMode::Alpha && effectiveDepth == DepthMode::ReadWrite)
 	{
@@ -725,13 +976,40 @@ Result DrawResources::ResolveDrawInputs(
 		return geometryChecked;
 	}
 
-	// Validate logical inputs without retaining a packed copy for every Object.
+	Result parameterResolved =
+		ResolveDrawParameters(
+			material->desc,
+			object,
+			diagnostic.
+			material,
+			selected.parameters);
+
+	if (!parameterResolved.IsSuccess())
+	{
+		return parameterResolved;
+	}
+
+	const auto& passOverrides = settings.passParameters.overrides;
+	Result passParameterChecked = ValidatePassDrawParameters(passOverrides);
+
+	if (!passParameterChecked.IsSuccess())
+	{
+		return Fail("Pass parameter overrides: " + passParameterChecked.message);
+	}
+
+	selected.passParameters = passOverrides;
+
+	// Validate logical inputs without retaining packed GPU bytes for every Object.
 	for (const auto& buffer : selected.pipeline->layout.constants)
 	{
-		if (buffer.binding != 5)
+		if (buffer.binding != kMaterialConstantRegister && buffer.binding != kPassDrawConstantRegister)
 		{
 			continue;
 		}
+
+		const auto& parameters =
+			buffer.binding == kMaterialConstantRegister ?
+			selected.parameters : selected.passParameters;
 
 		for (const auto& variable : buffer.variables)
 		{
@@ -740,16 +1018,16 @@ Result DrawResources::ResolveDrawInputs(
 				continue;
 			}
 
-			const MaterialParameter* parameter = FindMaterialParameter(selected.material->desc, variable.name);
+			const MaterialParameter* parameter = FindParameter(parameters, variable.name);
 
 			if (!parameter)
 			{
-				return {false, "Missing Material parameter: " + variable.name};
+				return { false, "Missing draw parameter: " + variable.name };
 			}
 
 			if (TypeOf(parameter->value) != variable.type)
 			{
-				return {false, "Material type mismatch: " + variable.name};
+				return { false, "Draw parameter type mismatch: " + variable.name };
 			}
 		}
 	}
@@ -768,9 +1046,8 @@ Result DrawResources::ResolveDrawInputs(
 			continue;
 		}
 
-		Result resolved;
 		SampledTexture sampled;
-		resolved = ResolveSampledTexture(selected.material->desc, requirement,sampled);
+		Result resolved = ResolveSampledTexture(selected.parameters, requirement, sampled);
 
 		if (!resolved.IsSuccess())
 		{
@@ -778,11 +1055,359 @@ Result DrawResources::ResolveDrawInputs(
 		}
 	}
 
-	inputs = selected;
+	inputs = std::move(selected);
 	return {};
 }
 
+Result DrawResources::InitializeShaderMaterial(
+	const ShaderMaterialDesc& desc,
+	MaterialContent& content)
+{
+	if (!m_materialShaderDefinitions.FindForNewUse(desc.shader))
+	{
+		return Fail("Material Shader definition is unavailable.");
+	}
 
+	Result checked = ValidateMaterialParameters(desc.parameters);
+
+	if (!checked.IsSuccess())
+	{
+		return checked;
+	}
+
+	content.shader = desc.shader;
+	content.renderSettings = desc.renderSettings;
+	content.desc.parameters = desc.parameters;
+
+	return {};
+}
+
+Result DrawResources::GetVariantSources(
+	const ShaderVariantKey& key,
+	ShaderVariantSources& sources)
+{
+	const auto* material = m_materialShaderDefinitions.FindForNewUse(key.material);
+	auto* factory = m_vertexFactoryDefinitions.FindForNewUse(key.vertexFactory);
+	auto* pass = m_passShaderDefinitions.FindForNewUse(key.pass);
+
+	if (!material || !factory || !pass)
+	{
+		return Fail("GetVariantSources: Missing Material/VertexFactory/Pass definition.");
+	}
+
+	sources.material = material->desc;
+	sources.vertexFactory = factory->desc;
+	sources.pass = pass->desc;
+
+	return {};
+}
+
+std::optional<ShaderVariant> DrawResources::FindShaderVariant(const ShaderVariantKey& key) const
+{
+	for (const auto& [registeredKey, shaders] : m_shaderVariants)
+	{
+		if (registeredKey == key)
+		{
+			return shaders;
+		}
+	}
+
+	return std::nullopt;
+}
+
+PipelineHandle DrawResources::FindVariantPipeline(const PipelineDesc& desc) const
+{
+	for (const auto& [registeredDesc, handle] : m_sharedPipelines)
+	{
+		if (registeredDesc == desc)
+		{
+			return handle;
+		}
+	}
+
+	return {};
+}
+
+Result DrawResources::GetVariantRequest(
+	const MaterialContent& material,
+	const RenderObject& object,
+	const DrawSettings& settings,
+	std::optional<ShaderVariantRequest>& request)
+{
+	request.reset();
+
+	if (settings.pipelineOverride || material.shader == MaterialShaderHandle{})
+	{
+		return {};
+	}
+
+	ShaderVariantRequest candidate;
+	candidate.key.material = material.shader;
+	candidate.key.vertexFactory = object.vertexFactoryBinding.handle;
+	candidate.key.pass = settings.passShader;
+
+	const auto* pass = m_passShaderDefinitions.FindForNewUse(candidate.key.pass);
+
+	if (!pass || !m_vertexFactoryDefinitions.FindForNewUse(candidate.key.vertexFactory))
+	{
+		return Fail(
+			"GetVariantRequest: Draw requires a registered Pass Shader and Vertex Factory. " +
+			DescribeVariantKey(candidate.key));
+	}
+
+	candidate.settings = material.renderSettings;
+
+	const PassShaderDesc& passDesc = pass->desc;
+	candidate.settings.blend = passDesc.blend.value_or(candidate.settings.blend);
+	candidate.settings.depth = passDesc.depth.value_or(candidate.settings.depth);
+	candidate.settings.cull = passDesc.cull.value_or(candidate.settings.cull);
+	candidate.settings.fill = passDesc.fill.value_or(candidate.settings.fill);
+
+	if (settings.depthOverride)
+	{
+		candidate.settings.depth = *settings.depthOverride;
+	}
+
+	request = std::move(candidate);
+	return {};
+}
+
+void DrawResources::CollectVariantRequest(
+	const RenderObject& object,
+	const DrawSettings& settings,
+	std::vector<ShaderVariantRequest>& requests)
+{
+	const auto matrialHandle = settings.materialOverride.value_or(object.materialBinding.handle);
+	const auto* material = m_materialResources.FindForNewUse(matrialHandle);
+
+	if (!material)
+	{
+		return;
+	}
+
+	std::optional<ShaderVariantRequest> request;
+	const Result resolved = GetVariantRequest(*material, object, settings, request);
+
+	if (!resolved.IsSuccess() || !request)
+	{
+		// Draw resolution reports this failure with the actual View and Object index.
+		return;
+	}
+
+	// Store the new request only if it is not already present in the list.
+	if (std::find(requests.begin(), requests.end(), *request) == requests.end())
+	{
+		requests.push_back(*request);
+	}
+}
+
+void DrawResources::PrepareVariants(std::span<const ShaderVariantRequest> requests)
+{
+	m_variantPreparationErrors.clear();
+
+	for (const ShaderVariantRequest& request : requests)
+	{
+		Result prepared = PrepareVariant(request);
+
+		if (!prepared.IsSuccess())
+		{
+			// Store the request and its failure message for later reporting.
+			m_variantPreparationErrors.emplace_back(request, std::move(prepared.message));
+		}
+	}
+}
+
+std::string DrawResources::DescribeVariantFailure(
+	const ShaderVariantRequest& request,
+	const char* defaultMessage) const
+{
+	for (const auto& [failedRequest, message] : m_variantPreparationErrors)
+	{
+		if (request == failedRequest)
+		{
+			return message + " " + DescribeVariantKey(request.key);
+		}
+	}
+
+	return std::string(defaultMessage) + " " + DescribeVariantKey(request.key);
+}
+
+Result DrawResources::PrepareVariant(const ShaderVariantRequest& request)
+{
+	const auto existing = FindShaderVariant(request.key);
+
+	if (existing)
+	{
+		return RegisterVariantPipeline(request, *existing).result;
+	}
+
+	if (!m_variantBytecodeProvider)
+	{
+		return Fail("PrepareVariant: No bytecode provider was configured for the Shader Variant.");
+	}
+
+	// Collect the sources for the Material, Vertex Factory, and Pass Shader from registries.
+	ShaderVariantSources sources;
+	Result found = GetVariantSources(request.key, sources);
+
+	if (!found.IsSuccess())
+	{
+		return found;
+	}
+
+	ShaderVariantBytecode bytecode;
+
+	try
+	{
+		// Call the configured bytecode provider to generate the shader variant bytecode.
+		bytecode = m_variantBytecodeProvider(sources);
+	}
+	catch (const std::exception& error)
+	{
+		return Fail("PrepareVariant: Shader Variant bytecode provider threw: " + std::string(error.what()));
+	}
+	catch (...)
+	{
+		return Fail("PrepareVariant: Shader Variant bytecode provider threw an unknown exception.");
+	}
+
+	if (!bytecode.result.IsSuccess())
+	{
+		return Fail("PrepareVariant: Shader Variant bytecode provider failed: " + bytecode.result.message);
+	}
+
+	if (bytecode.vertex.empty() || sources.pass.pixel.has_value() != !bytecode.pixel.empty())
+	{
+		return Fail("PrepareVariant: Shader Variant bytecode provider returned incomplete bytecode.");
+	}
+
+	ShaderVariant staged;
+
+	// Lambda function to discard any staged shaders in case of failure.
+	const auto discardStaged = [&]()
+		{
+			for (ShaderHandle handle : {staged.vertex, staged.pixel})
+			{
+				// If the destruction of a staged shader fails, log an error and terminate the program.
+				if (handle != ShaderHandle{} && !m_shaderResources.Destroy(handle).IsSuccess())
+				{
+					std::terminate();
+				}
+
+				staged = {};
+			}
+		};
+
+	// Create a new shader variant by registering the vertex and pixel shaders,
+	// and then registering the corresponding pipeline.
+	try
+	{
+		ShaderDesc vertex;
+		vertex.stage = ShaderStage::Vertex;
+		vertex.bytecode = bytecode.vertex;
+		auto registeredVertex = Register(vertex);
+
+		if (!registeredVertex.result.IsSuccess())
+		{
+			return std::move(registeredVertex.result);
+		}
+
+		staged.vertex = registeredVertex.handle;
+
+		if (sources.pass.pixel)
+		{
+			ShaderDesc pixel;
+			pixel.stage = ShaderStage::Pixel;
+			pixel.bytecode = bytecode.pixel;
+			auto registeredPixel = Register(pixel);
+
+			if (!registeredPixel.result.IsSuccess())
+			{
+				discardStaged();
+				return std::move(registeredPixel.result);
+			}
+
+			staged.pixel = registeredPixel.handle;
+		}
+
+		auto pipeline = RegisterVariantPipeline(request, staged);
+
+		if (!pipeline.result.IsSuccess())
+		{
+			discardStaged();
+		}
+
+		return std::move(pipeline.result);
+	}
+	catch (...)
+	{
+		discardStaged();
+		throw;
+	}
+}
+
+ResourceRegistrationResult<PipelineHandle> DrawResources::RegisterVariantPipeline(
+	const ShaderVariantRequest& request,
+	const ShaderVariant& shaders)
+{
+	const auto* factory = m_vertexFactoryDefinitions.FindForNewUse(request.key.vertexFactory);
+
+	if (!m_materialShaderDefinitions.FindForNewUse(request.key.material) || !factory) 
+	{
+		return { Fail(
+			"RegisterVariantPipeline: Shader Variant definition is unavailable. " +
+			DescribeVariantKey(request.key)),{} };
+	}
+
+	const auto* pass = m_passShaderDefinitions.FindForNewUse(request.key.pass);
+	const bool hasPixel = shaders.pixel != ShaderHandle{};
+
+	if (!pass || pass->desc.pixel.has_value() != hasPixel)
+	{
+		return { Fail(
+			"RegisterVariantPipeline: Shader Variant Pass definition is unavailable or mismatched. " +
+			DescribeVariantKey(request.key)),{} };
+	}
+
+	const auto registered = FindShaderVariant(request.key);
+
+	if (registered && *registered != shaders)
+	{
+		return { Fail(
+			"RegisterVariantPipeline: Shader Variant already registered with different shaders. " +
+			DescribeVariantKey(request.key)),{} };
+	}
+
+	const PipelineDesc desc = MakeVariantPipelineDesc(request, shaders, factory->desc);
+	PipelineHandle pipeline = FindVariantPipeline(desc);
+
+	if (!registered)
+	{
+		m_shaderVariants.reserve(m_shaderVariants.size() + 1);
+	}
+
+	// Register the pipeline if it does not already exist.
+	if (pipeline == PipelineHandle{})
+	{
+		m_sharedPipelines.reserve(m_sharedPipelines.size() + 1);
+		const auto created = Register(desc);
+
+		if (!created.result.IsSuccess())
+		{
+			return created;
+		}
+
+		pipeline = created.handle;
+		m_sharedPipelines.emplace_back(desc, pipeline);
+	}
+
+	if (!registered)
+	{
+		m_shaderVariants.emplace_back(request.key, shaders);
+	}
+
+	return { {}, pipeline };
+}
 
 Result DrawResources::GetOrCreatePipelineVariant(
 	const DrawInputs& inputs, const DrawDiagnostic& diagnostic,

@@ -1,7 +1,3 @@
-// Build Scene passes first and Overlay passes afterwards, preserving order within each group.
-// Scene owns clear/Depth behavior; Overlay preserves UI submission order and has no Depth attachment.
-// A current-frame output cannot be read before its producer, even if last frame had valid pixels.
-
 #include "FrameRenderer.h"
 #include "FrameDrawContext.h"
 #include "Failure.h"
@@ -299,11 +295,61 @@ RenderView MakeShadowView(const RenderView& source, const DirectionalLight& ligh
 	return shadow;
 }
 
+DrawSettings MakeAuxiliaryDrawSettings(const AuxiliaryPass& pass, const AuxiliaryDraw& draw)
+{
+	DrawSettings settings;
+	settings.materialOverride = draw.materialOverride;
+	settings.pipelineOverride = draw.pipelineOverride;
+	settings.passParameters = draw.passParameters;
+	settings.passShader = pass.passShader;
+
+	if (!pass.useSourceDepth)
+	{
+		settings.depthOverride = DepthMode::Disabled;
+	}
+
+	return settings;
+}
+
+DrawSettings MakeViewDrawSettings(const RenderView& view)
+{
+	DrawSettings settings = view.drawSettings;
+
+	if (view.kind == ViewKind::Overlay)
+	{
+		settings.depthOverride = DepthMode::Disabled;
+	}
+
+	return settings;
+}
+
+DrawSettings MakeShadowDrawSettings(const FrameRenderData& frame, const RenderView& source)
+{
+	DrawSettings settings;
+	settings.passShader = frame.shadowPassShader;
+
+	if (settings.passShader == PassShaderHandle{})
+	{
+		settings.depthOverride = source.drawSettings.depthOverride;
+	}
+	else
+	{
+		settings.depthOverride = DepthMode::ReadWrite;
+	}
+
+	return settings;
+}
+
 Result AppendAuxiliaryPasses(
-	FrameRenderData& frame, detail::FrameDrawContext& context, std::size_t viewIndex,
-	detail::SceneOutputImages* images, const ShadowInputs& shadow, std::vector<PlannedPass>& lists)
+	FrameRenderData& frame,
+	detail::FrameDrawContext& context,
+	std::size_t viewIndex,
+	detail::SceneOutputImages* images,
+	const ShadowInputs& shadow,
+	std::vector<PlannedPass>& lists)
 {
 	const RenderView& source = frame.views[viewIndex];
+
 	for (const AuxiliaryPass& pass : frame.auxiliaryPasses)
 	{
 		if (pass.sourceViewId != source.id)
@@ -333,11 +379,14 @@ Result AppendAuxiliaryPasses(
 
 		auxiliary.name = "Auxiliary[" + std::to_string(pass.id) + "] " + pass.name;
 		auxiliary.colorLoad =
-			pass.colorLoad == AuxiliaryColorLoad::Load ? graph::AttachmentLoadOp::Load : graph::AttachmentLoadOp::Clear;
+			pass.colorLoad == AuxiliaryColorLoad::Load ?
+			graph::AttachmentLoadOp::Load : graph::AttachmentLoadOp::Clear;
+		
 		if (pass.useSourceDepth)
 		{
 			auxiliary.depthLoad = graph::AttachmentLoadOp::Load;
 		}
+
 		auxiliary.shadow.texture = shadow.texture;
 		auxiliary.shadow.viewProjection = shadow.viewProjection;
 		auxiliary.shadow.enabled = shadow.enabled;
@@ -377,13 +426,7 @@ Result AppendAuxiliaryPasses(
 
 		for (const AuxiliaryDraw& draw : pass.draws)
 		{
-			DrawSettings settings;
-			settings.materialOverride = draw.materialOverride;
-
-			if (!pass.useSourceDepth)
-			{
-				settings.depthOverride = DepthMode::Disabled;
-			}
+			const DrawSettings settings = MakeAuxiliaryDrawSettings(pass, draw);
 
 			if (context.SelectExplicitDraw(draw.objectIndex, settings, auxiliaryInputs))
 			{
@@ -401,6 +444,51 @@ Result AppendAuxiliaryPasses(
 }
 
 } // namespace
+
+void CollectFrameVariantRequests(
+	const FrameRenderData& frame,
+	detail::DrawResources& resources,
+	std::vector<detail::ShaderVariantRequest>& requests)
+{
+	for (const RenderView& view : frame.views)
+	{
+		const DrawSettings viewSettings = MakeViewDrawSettings(view);
+		const DrawSettings shadowSettings = MakeShadowDrawSettings(frame, view);
+		const bool hasShadow = view.kind == ViewKind::Scene && frame.directionalLight.has_value();
+
+		for (const RenderObject& object : frame.objects)
+		{
+			const bool targetsView =
+				object.targetViews.empty() || 
+				std::find(object.targetViews.begin(), object.targetViews.end(), view.id)
+				!= object.targetViews.end();
+			
+			if (!targetsView)
+			{
+				continue;
+			}
+
+			resources.CollectVariantRequest(object, viewSettings, requests);
+
+			if (hasShadow && object.castShadow)
+			{
+				resources.CollectVariantRequest(object, shadowSettings, requests);
+			}
+		}
+	}
+
+	for (const AuxiliaryPass& pass : frame.auxiliaryPasses)
+	{
+		for (const AuxiliaryDraw& draw : pass.draws)
+		{
+			if (draw.objectIndex < frame.objects.size())
+			{
+				const DrawSettings settings = MakeAuxiliaryDrawSettings(pass, draw);
+				resources.CollectVariantRequest(frame.objects[draw.objectIndex], settings, requests);
+			}
+		}
+	}
+}
 
 Result FrameRenderer::BuildPassPlan(
 	FrameRenderData& frame,
@@ -471,8 +559,7 @@ Result FrameRenderer::BuildPassPlan(
 					sceneImages->hdrColor);
 
 			shadowPass.shadowPass = true;
-			shadowPass.renderView.drawSettings.pipelineOverride = context.ShadowPipeline();
-			shadowPass.renderView.drawSettings.materialOverride.reset();
+			shadowPass.renderView.drawSettings = MakeShadowDrawSettings(frame, sourceView);
 
 			// Clear and use only the Shadow Depth attachment, with no Color output.
 			shadowPass.depthLoad = graph::AttachmentLoadOp::Clear;
@@ -542,6 +629,7 @@ Result FrameRenderer::BuildPassPlan(
 
 		// Preserve the source Camera and draw settings, but render Color to HDR.
 		scenePass.renderView = sourceView;
+		scenePass.renderView.drawSettings = MakeViewDrawSettings(sourceView);
 		scenePass.renderView.output = sceneImages->hdrColor;
 
 		scenePass.colorLoad = graph::AttachmentLoadOp::Clear;
@@ -631,7 +719,7 @@ Result FrameRenderer::BuildPassPlan(
 		fullscreenTriangle.vertexCount = 3;
 
 		RenderObject displayObject;
-		displayObject.material = sceneImages->displayMaterial;
+		displayObject.materialBinding.handle = sceneImages->displayMaterial;
 		displayObject.procedural = fullscreenTriangle;
 		displayObject.targetViews.push_back(displayPass.renderView.id);
 
@@ -671,9 +759,7 @@ Result FrameRenderer::BuildPassPlan(
 		overlayPass.name = "Overlay[" + std::to_string(sourceView.id) + "]";
 
 		overlayPass.renderView = sourceView;
-		overlayPass.renderView.drawSettings.depthOverride =
-			DepthMode::Disabled;
-
+		overlayPass.renderView.drawSettings = MakeViewDrawSettings(sourceView);
 		overlayPass.shadow.texture = &context.DisabledShadow();
 
 		// Preserve existing contents if a previous pass writes to this output.

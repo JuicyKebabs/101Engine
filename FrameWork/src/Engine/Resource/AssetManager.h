@@ -123,6 +123,9 @@ public:
 	const AnimationClip* FindAnimationClip(AnimationClipHandle handle) const;
 
 	rendering::MaterialHandle RegisterSceneMaterial(SceneBase& scene, const rendering::MaterialDesc& description);
+	rendering::MaterialHandle RegisterSceneMaterial(SceneBase& scene, const rendering::ShaderMaterialDesc& description);
+	rendering::ResourceRegistrationResult<rendering::MaterialHandle> RegisterSceneMaterialAsset(SceneBase& scene, const Guid& guid);
+	
 	void ReleaseScene(const SceneBase* scene) noexcept;
 	std::unique_ptr<PreparedSceneAssetTransfer> PrepareSceneTransfer(const SceneBase& source, const SceneBase& destination);
 	void CommitSceneTransfer(PreparedSceneAssetTransfer& transfer) noexcept;
@@ -176,6 +179,11 @@ private:
 	std::unordered_map<std::string, rendering::TextureHandle> m_dependencyTextures;
 
 	//------------------------------------------------------------------------------------------------
+	// Shader cache (actual data is managed by Renderer)
+	//------------------------------------------------------------------------------------------------
+	std::unordered_map<Guid, rendering::MaterialShaderHandle> m_loadedMaterialShaders;
+
+	//------------------------------------------------------------------------------------------------
 	// Audio cache. (actual data is managed by AudioManager)
 	//------------------------------------------------------------------------------------------------
 	std::unordered_map<Guid, AudioHandle> m_loadedAudio;
@@ -209,6 +217,8 @@ private:
 private:
 	friend class SceneAssetAcquisition;
 	void ReleaseUnusedUsage(SceneAssetUsage& ending) noexcept;
+
+	rendering::ResourceRegistrationResult<rendering::MaterialShaderHandle> AcquireMaterialShader(const AssetEntry& entry);
 
 	// Scans root directory recursively and creates or resolves a GUID for each asset file via .meta sidecar file.
 	// No asset is loaded at this time, only the catalog is built.

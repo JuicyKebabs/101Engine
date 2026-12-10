@@ -5,18 +5,17 @@
 #include "Resource/GeometryCpuData.h"
 
 #include <memory>
+#include <deque>
 
 namespace rendering::backend
 {
 
 struct GeometryGpuData
 {
-	Buffer vertices;
+	std::deque<Buffer> vertexBuffers;
 	Buffer indices;
-	Buffer skinVertices;
 
-	D3D12_VERTEX_BUFFER_VIEW vertexView{};
-	D3D12_VERTEX_BUFFER_VIEW skinVertexView{};
+	std::vector<D3D12_VERTEX_BUFFER_VIEW> vertexViews;
 	D3D12_INDEX_BUFFER_VIEW indexView{};
 
 	std::uint32_t vertexCount = 0;
@@ -25,8 +24,7 @@ struct GeometryGpuData
 
 struct GeometryUploadData
 {
-	Buffer vertices;
-	Buffer skinVertices;
+	std::deque<Buffer> vertexBuffers;
 	Buffer indices;
 };
 

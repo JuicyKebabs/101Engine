@@ -69,7 +69,6 @@ struct PendingSubmeshes
 
 rendering::Result RegisterSubmeshResources(
 	rendering::Renderer& renderer,
-	const RenderAssetResources& assets,
 	SkinnedSubmeshRenderTemplate& submesh)
 {
 	auto& material = submesh.renderTemplate.materialDesc;
@@ -107,22 +106,10 @@ rendering::Result RegisterSubmeshResources(
 		{
 			return { false, "RegisterSubmeshResources: Palette buffer initial update is failed: " + initialized.message, initialized.failureKind };
 		}
-
-		// Set the material's pipeline and shadow pipeline to the built-in SkinnedMeshRenderer pipelines.
-		material.description.pipeline = assets.SkinnedMeshPipeline();
-		material.description.shadowPipeline = assets.SkinnedShadowPipeline();
-
-		// Add a material parameter for the skinning palette buffer.
-		// Renderer can binds the appropriate buffer with this parameter when drawing the submesh.
-		rendering::MaterialParameter paletteParam;
-		paletteParam.name = "gBoneMatrices";
-		paletteParam.value = submesh.paletteBuffer;
-
-		material.description.parameters.push_back(std::move(paletteParam));
 	}
 
 	// Register the material with the renderer.
-	const auto registered = renderer.RegisterMaterial(material.description);
+	const auto registered = renderer.RegisterMaterial(submesh.renderTemplate.shaderMaterial);
 	material.handle = registered.handle;
 
 	return registered.result;
@@ -259,7 +246,7 @@ bool SkinnedMeshRenderer::SetMeshAsset(const Guid& assetId)
 		submesh.renderTemplate = MakeSubmeshRenderTemplate(*context, placement, false);
 		
 		// Register the material and palette buffer for the submesh with the renderer.
-		const auto registered = RegisterSubmeshResources(*context->pRenderer, *context->pRenderAssets, submesh);
+		const auto registered = RegisterSubmeshResources(*context->pRenderer, submesh);
 
 		if (!registered.IsSuccess()) 
 		{
@@ -393,7 +380,7 @@ bool SkinnedMeshRenderer::ResolveReferences(SceneBase& scene)
 	// Resolve only if there is a pending mesh asset id to resolve.
 	if (!m_pendingMeshAssetId)
 	{
-		return true;
+		return m_materialAsset.Resolve(GetOwner(), scene);
 	}
 
 	const Actor* owner = GetOwner();
@@ -424,5 +411,5 @@ bool SkinnedMeshRenderer::ResolveReferences(SceneBase& scene)
 		DBG("SkinnedMeshRenderer: Model unavailable. Mesh GUID was retained.");
 	}
 
-	return true;
+	return m_materialAsset.Resolve(GetOwner(), scene);
 }

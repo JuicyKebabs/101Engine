@@ -49,6 +49,14 @@ struct AssetTypeOf<SceneAsset>
 	static constexpr AssetType value = AssetType::Scene;
 };
 
+struct MaterialAsset;
+
+template<>
+struct AssetTypeOf<MaterialAsset>
+{
+	static constexpr AssetType value = AssetType::Material;
+};
+
 // Type-erased value used while an AssetReference passes through Reflection.
 // Recognize the type by the expectedType field.
 // Guid is the unique ID of the asset with no type information

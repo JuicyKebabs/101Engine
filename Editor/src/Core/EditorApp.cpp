@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "RendererAssets/ShaderVariantCompiler.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -1438,6 +1439,9 @@ std::unique_ptr<SceneBase> EditorApp::CreateDefaultScene()
 bool EditorApp::InitInstance()
 {
 	rendering::RendererConfiguration configuration;
+	configuration.shaderVariantBytecode =
+		rendering::assets::MakeShaderVariantCompiler(SHADER_DIRECTORY.parent_path() / "Cache" / "ShaderVariants");
+
 #ifdef _DEBUG
 	configuration.enableDebugLayer = true;
 #endif
@@ -1472,8 +1476,7 @@ bool EditorApp::InitInstance()
 	// shaders or resources needed for the editor UI and scene rendering or debugging tools.
 	m_editorRenderAssets = std::make_unique<EditorRenderAssets>(*m_pRenderer);
 
-	if (!CheckRenderingResult(m_editorRenderAssets->Initialize(
-		SHADER_DIRECTORY, m_renderAssets->SkinnedMeshVertexShader())))
+	if (!CheckRenderingResult(m_editorRenderAssets->Initialize(SHADER_DIRECTORY)))
 	{
 		return false;
 	}

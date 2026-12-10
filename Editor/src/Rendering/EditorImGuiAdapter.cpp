@@ -560,7 +560,7 @@ Result EditorImGuiAdapter::Append(const ImDrawData& drawData, ViewId view, Frame
 			// Create a RenderObject for this draw command, referencing the stored Geometry and Material.
 			RenderObject object;
 			object.geometry = m_geometries[static_cast<std::size_t>(listIndex)];
-			object.material = image->second.material;
+			object.materialBinding.handle = image->second.material;
 			object.targetViews.push_back(view);
 			object.drawRange.first = command.IdxOffset;
 			object.drawRange.count = command.ElemCount;

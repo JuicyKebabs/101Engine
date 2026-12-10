@@ -184,6 +184,8 @@ Result Renderer::Initialize(const RendererConfiguration& configuration)
 		return Result{false, "Renderer is already initialized."};
 	}
 
+	ShaderVariantBytecodeProvider bytecodeProvider = configuration.shaderVariantBytecode;
+
 	// Reserve a unique resource owner ID for this Renderer instance.
 	const std::uint32_t ownerId = ReserveResourceOwnerId();
 
@@ -201,7 +203,7 @@ Result Renderer::Initialize(const RendererConfiguration& configuration)
 	}
 
 	// Send the owner ID to each resource registry for tracking ownership.
-	m_pImpl->drawResources.emplace(ownerId);
+	m_pImpl->drawResources.emplace(ownerId, std::move(bytecodeProvider));
 	m_pImpl->sceneDepth.emplace();
 	m_pImpl->sceneOutputResources.emplace();
 	m_pImpl->resourceOwnerId = ownerId;
@@ -513,6 +515,12 @@ Result Renderer::impl::ProcessSubmittedFrame(FrameRenderData&& frame, std::vecto
 	//----------------------------------------------------------------------------------------------
 	// 3. Build the pass plan.
 	//----------------------------------------------------------------------------------------------
+
+	// Prepare the variants for all shader combination requested
+	// by the frame's DrawObjects and their materials.
+	std::vector<detail::ShaderVariantRequest> variantRequests;
+	CollectFrameVariantRequests(frame, *drawResources, variantRequests);
+	drawResources->PrepareVariants(variantRequests);
 
 	// Each View receives its own source-index list; Object values remain in current.
 	// Selection occurs before Upload so shared resources can be deduplicated across Views.
@@ -1213,7 +1221,68 @@ ResourceRegistrationResult<PipelineHandle> Renderer::RegisterPipeline(const Pipe
 		});
 }
 
+ResourceRegistrationResult<MaterialShaderHandle> Renderer::RegisterMaterialShader(const MaterialShaderDesc& desc)
+{
+	return ResourceCall([&]() -> ResourceRegistrationResult<MaterialShaderHandle>
+	{
+		const Result available = m_pImpl->CheckPublicCall();
+
+		if (!available.IsSuccess())
+		{
+			return {available, {}};
+		}
+
+		return m_pImpl->drawResources->Register(desc);
+	});
+}
+
+ResourceRegistrationResult<VertexFactoryHandle> Renderer::RegisterVertexFactory(const VertexFactoryDesc& desc)
+{
+	return ResourceCall([&]() -> ResourceRegistrationResult<VertexFactoryHandle>
+	{
+		const Result available = m_pImpl->CheckPublicCall();
+
+		if (!available.IsSuccess())
+		{
+			return {available, {}};
+		}
+
+		return m_pImpl->drawResources->Register(desc);
+	});
+}
+
+ResourceRegistrationResult<PassShaderHandle> Renderer::RegisterPassShader(const PassShaderDesc& desc)
+{
+	return ResourceCall([&]() -> ResourceRegistrationResult<PassShaderHandle>
+	{
+		const Result available = m_pImpl->CheckPublicCall();
+
+		if (!available.IsSuccess())
+		{
+			return {available, {}};
+		}
+
+		return m_pImpl->drawResources->Register(desc);
+	});
+}
+
 ResourceRegistrationResult<MaterialHandle> Renderer::RegisterMaterial(const MaterialDesc& desc)
+{
+	return ResourceCall(
+		[&]() -> ResourceRegistrationResult<MaterialHandle>
+		{
+			auto result = m_pImpl->CheckPublicCall();
+
+			if (!result.IsSuccess())
+			{
+				return {result, {}};
+			}
+
+			return m_pImpl->drawResources->Register(desc);
+		});
+}
+
+ResourceRegistrationResult<MaterialHandle> Renderer::RegisterMaterial(const ShaderMaterialDesc& desc)
 {
 	return ResourceCall(
 		[&]() -> ResourceRegistrationResult<MaterialHandle>
@@ -1268,6 +1337,22 @@ Result Renderer::UpdateTexture(TextureHandle handle, const TextureDesc& desc)
 
 // Resource updates run outside Render, after the previous GPU work has completed.
 Result Renderer::UpdateMaterial(MaterialHandle handle, const MaterialDesc& desc)
+{
+	return ResourceCall(
+		[&]()
+		{
+			auto result = m_pImpl->CheckPublicCall();
+
+			if (!result.IsSuccess())
+			{
+				return result;
+			}
+
+			return m_pImpl->drawResources->UpdateMaterial(handle, desc);
+		});
+}
+
+Result Renderer::UpdateMaterial(MaterialHandle handle, const ShaderMaterialDesc& desc)
 {
 	return ResourceCall(
 		[&]()

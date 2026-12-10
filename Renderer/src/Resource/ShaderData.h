@@ -10,20 +10,24 @@
 
 #include <vector>
 
-//------------------------------------------------------------------------------------
+//---------------------------------------------------------------------
 // ShaderData.h
 // Reflect shader resource and manage the shader content and metadata.
-//------------------------------------------------------------------------------------
+//---------------------------------------------------------------------
 
 namespace rendering::detail
 {
 
+// Reserved register for material constants and pass draw constants.
+inline constexpr std::uint32_t kMaterialConstantRegister = 5;
+inline constexpr std::uint32_t kPassDrawConstantRegister = 6;
+
 // Stores the compiled shader bytecode and metadata for a shader resource.
 struct ShaderContent
 {
-	std::uint64_t revision = 1;      // Incremented on each update to the shader content.
-	std::vector<std::byte> bytecode; // Compiled shader bytecode.
-	ShaderMetadata metadata;         // Metadata describing the shader's resources, constants, and inputs.
+	std::uint64_t revision = 1;			// Incremented on each update to the shader content.
+	std::vector<std::byte> bytecode;	// Compiled shader bytecode.
+	ShaderMetadata metadata;			// Metadata describing the shader's resources, constants, and inputs.
 };
 
 HRESULT CreateShaderReflection(
@@ -40,16 +44,20 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 // Validate the given material description.
 Result ValidateMaterial(const MaterialDesc& desc);
 
-// Borrow one named parameter without introducing another Material lookup table.
-const MaterialParameter* FindMaterialParameter(const MaterialDesc& material, std::string_view name) noexcept;
+Result ValidateMaterialParameters(std::span<const MaterialParameter> parameters);
+Result ValidatePassDrawParameters(std::span<const MaterialParameter> parameters);
+
+const MaterialParameter* FindParameter(
+	std::span<const MaterialParameter> parameters,
+	std::string_view name) noexcept;
 
 // Convert the abstract type of the material value to the concrete ValueType enum.
 ValueType TypeOf(const MaterialValue& value) noexcept;
 
-// Pack the material description into a binary format suitable for GPU consumption, based on the provided layout.
-// Connects the byte layout of the shader constant buffer with the material concrete values.
-// This makes the final output binary data which has the material values with the correct binary layout for the shader
-// constant buffer.
-Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& desc, std::vector<std::byte>& output);
+// Pack resolved draw values at the byte offsets from shader reflection.
+Result PackDrawConstants(
+	const ShaderConstantBuffer& layout,
+	std::span<const MaterialParameter> parameters,
+	std::vector<std::byte>& output);
 
 } // namespace rendering::detail

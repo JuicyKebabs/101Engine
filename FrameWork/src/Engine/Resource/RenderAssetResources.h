@@ -1,8 +1,9 @@
 #pragma once
 
 #include "Renderer/Renderer.h"
+#include "RendererAssets/MeshShaderVariants.h"
 #include "Engine/Core/Math/Math.h"
-#include <array>
+
 #include <filesystem>
 
 //----------------------------------------------------------------------------------------------------
@@ -22,13 +23,10 @@ public:
 
 	rendering::GeometryHandle Quad() const noexcept { return m_quad; }
 	rendering::TextureHandle White() const noexcept { return m_white; }
-	rendering::PipelineHandle MeshPipeline(bool screen) const noexcept;
-	rendering::ShaderHandle SkinnedMeshVertexShader() const noexcept { return m_shaders[3]; }
-	rendering::PipelineHandle SkinnedMeshPipeline() const noexcept { return m_skinnedMeshPipeline; }
-	rendering::PipelineHandle SkinnedShadowPipeline() const noexcept { return m_skinnedShadowPipeline; }
-	rendering::PipelineHandle TexturedPipeline(bool screen) const noexcept;
-	rendering::MaterialDesc MakeMaterial(
-		bool mesh,
+	const rendering::assets::MeshShaderVariants & MeshShaders() const noexcept { return m_meshShaders; }
+	rendering::ShaderMaterialDesc MakeMeshMaterial(bool screen, rendering::TextureHandle texture) const;
+	
+	rendering::ShaderMaterialDesc MakeQuadMaterial(
 		bool screen,
 		rendering::TextureHandle texture,
 		const Vector2& uvScale,
@@ -39,12 +37,7 @@ public:
 
 private:
 	rendering::Renderer* m_renderer = nullptr;
-
-	std::array<rendering::ShaderHandle, 4> m_shaders{};
-	std::array<rendering::PipelineHandle, 4> m_pipelines{};
-
-	rendering::PipelineHandle m_skinnedMeshPipeline;
-	rendering::PipelineHandle m_skinnedShadowPipeline;
+	rendering::assets::MeshShaderVariants m_meshShaders;
 
 	rendering::GeometryHandle m_quad;	// Standard quad geometry
 	rendering::TextureHandle m_white;	// Default white texture (The texture for missing is prepared in Renderer)

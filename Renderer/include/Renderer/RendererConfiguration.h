@@ -1,4 +1,5 @@
 #pragma once
+#include "ShaderVariants.h"
 
 namespace rendering
 {
@@ -8,6 +9,7 @@ struct RendererConfiguration
 {
 	bool enableDebugLayer = false;
 	bool enableGpuValidation = false;
+	ShaderVariantBytecodeProvider shaderVariantBytecode;
 };
 
 }

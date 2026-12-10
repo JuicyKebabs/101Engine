@@ -13,6 +13,22 @@ set_tests_properties(ActorPoolTests PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 
+add_executable(MaterialAssetTests MaterialAssetTests.cpp)
+target_link_libraries(MaterialAssetTests PRIVATE 101Framework ole32)
+add_dependencies(MaterialAssetTests EngineShaderAssets)
+add_custom_command(TARGET MaterialAssetTests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<IF:$<CONFIG:Debug>,${CMAKE_SOURCE_DIR}/third_party/Assimp/bin/Debug/assimp-vc145-mtd.dll,${CMAKE_SOURCE_DIR}/third_party/Assimp/bin/Release/assimp-vc145-mt.dll>"
+        "$<TARGET_FILE_DIR:MaterialAssetTests>"
+    VERBATIM)
+add_test(NAME MaterialAssetTests COMMAND MaterialAssetTests
+    "$<TARGET_FILE_DIR:MaterialAssetTests>/shaders"
+    "${CMAKE_SOURCE_DIR}/asset/texture/white.png")
+add_test(NAME PackagedMaterialAssetTests COMMAND MaterialAssetTests
+    "$<TARGET_FILE_DIR:MaterialAssetTests>/shaders"
+    "${CMAKE_SOURCE_DIR}/asset/texture/white.png"
+    --package)
+
 add_executable(MouseInputTests
     MouseInputTests.cpp
 )
@@ -697,6 +713,7 @@ add_test(NAME ActorImprintEditingTests COMMAND ActorImprintEditingTests)
 set_tests_properties(ActorImprintEditingTests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 add_executable(ActorImprintWorkflowTests
+	ActorImprintWorkflowTests.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintAssetWorkflow.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingCommand.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingContext.cpp
@@ -705,6 +722,7 @@ add_executable(ActorImprintWorkflowTests
 	${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Command/InstantiateActorImprintCommand.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Command/DeleteActorImprintInstanceCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/src/Core/AssetCreationPath.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Core/AtomicFileReplacement.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Core/CanvasEditContext.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorCameraController.cpp
@@ -714,6 +732,7 @@ add_executable(ActorImprintWorkflowTests
 	${CMAKE_SOURCE_DIR}/Editor/src/Document/ActorImprintEditorDocument.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Document/EditorDocumentManager.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Document/IEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/src/UI/AssetBrowserPanel.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/UI/Inspector/AssetPicker.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/UI/EditorUI.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/UI/HierarchyPanel.cpp
@@ -721,6 +740,7 @@ add_executable(ActorImprintWorkflowTests
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_draw.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_tables.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_widgets.cpp
+	${CMAKE_SOURCE_DIR}/third_party/ImGui/misc/cpp/imgui_stdlib.cpp
 )
 target_include_directories(ActorImprintWorkflowTests PRIVATE
 	${CMAKE_SOURCE_DIR}/Editor/src
@@ -743,6 +763,7 @@ add_executable(ActorImprintEndToEndTests
 	${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Command/InstantiateActorImprintCommand.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Command/RenameActorCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/src/Core/AssetCreationPath.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Core/AtomicFileReplacement.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Core/CanvasEditContext.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorCameraController.cpp
@@ -764,6 +785,8 @@ set_tests_properties(ActorImprintEndToEndTests PROPERTIES WORKING_DIRECTORY ${CM
 
 add_executable(SceneAssetTests
 	SceneAssetTests.cpp
+	${CMAKE_SOURCE_DIR}/Editor/src/Core/AssetCreationPath.cpp
+	${CMAKE_SOURCE_DIR}/Editor/src/Core/AssetFileWorkflow.cpp
 	${CMAKE_SOURCE_DIR}/Editor/src/Scene/SceneAssetWorkflow.cpp
 )
 target_include_directories(SceneAssetTests PRIVATE

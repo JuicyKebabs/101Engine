@@ -7,6 +7,7 @@
 #include "Backend/GeometryGpuData.h"
 #include "Renderer/DrawTypes.h"
 
+#include <algorithm>
 #include <exception>
 #include <cstdint>
 #include <memory>
@@ -161,6 +162,7 @@ public:
 		}
 
 		GeometryData snapshot;
+		snapshot.hasBounds = content->cpuData.hasBounds;
 		snapshot.boundsCenter = content->cpuData.boundsCenter;
 		snapshot.boundsRadius = content->cpuData.boundsRadius;
 		snapshot.revision = content->revision;
@@ -174,9 +176,17 @@ public:
 	{
 		const bool owned = OwnsContent(handle, &content);
 		const bool pending = content.state.preparationState == ResourcePreparationState::Pending;
-		const bool validVertices = content.gpuData && content.gpuData->vertices.GetNativeResource();
+
+		const bool validVertices =
+			content.gpuData &&
+			!content.gpuData->vertexBuffers.empty()&& 
+			std::all_of(	// Every vertex buffer must have a valid GPU resource.
+				content.gpuData->vertexBuffers.begin(), content.gpuData->vertexBuffers.end(),
+				[](const auto& buffer) { return buffer.GetNativeResource() != nullptr; });
+
 		const bool validIndices =
 			content.cpuData.indices.empty() || (content.gpuData && content.gpuData->indices.GetNativeResource());
+		
 		const bool validBuffers = validVertices && validIndices;
 
 		if (!owned || !pending || !validBuffers)

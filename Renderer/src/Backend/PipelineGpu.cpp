@@ -82,40 +82,87 @@ Result CreateGraphicsPipeline(
 	return {};
 }
 
-std::vector<VertexField> VertexFields()
+const VertexInputElement* FindVertexInputElement(
+	std::span<const VertexInputElement> layout,
+	const ShaderVertexInput& input)
 {
-	MeshVertex vertex;
+	const auto match = [&](const VertexInputElement& element)
+		{
+			return element.index == input.index &&
+				   _stricmp(element.semantic.c_str(), input.semantic.c_str()) == 0;
+		};
 
-	auto offset = [&](const void* member)
-	{ return static_cast<UINT>(static_cast<const char*>(member) - reinterpret_cast<const char*>(&vertex)); };
+	const auto element = std::find_if(layout.begin(), layout.end(), match);
 
-	std::vector<VertexField> fields;
-	fields.push_back(VertexField{"POSITION", 3, offset(&vertex.position), DXGI_FORMAT_R32G32B32_FLOAT});
-	fields.push_back(VertexField{"NORMAL", 3, offset(&vertex.normal), DXGI_FORMAT_R32G32B32_FLOAT});
-	fields.push_back(VertexField{"TEXCOORD", 2, offset(&vertex.uv), DXGI_FORMAT_R32G32_FLOAT});
-	fields.push_back(VertexField{"TANGENT", 3, offset(&vertex.tangent), DXGI_FORMAT_R32G32B32_FLOAT});
-	fields.push_back(VertexField{"COLOR", 4, offset(&vertex.color), DXGI_FORMAT_R32G32B32A32_FLOAT});
+	if (element == layout.end())
+	{
+		return nullptr;
+	}
 
-	static_assert(sizeof(SkinVertex) == 32);
+	return &*element;
+}
 
-	VertexField boneIndices{};
-	boneIndices.semantic = "BLENDINDICES";
-	boneIndices.count = 4;
-	boneIndices.offset = static_cast<UINT>(offsetof(SkinVertex, boneIndices));
-	boneIndices.format = DXGI_FORMAT_R32G32B32A32_UINT;
-	boneIndices.inputSlot = 1;
-	boneIndices.componentType = VertexComponentType::UInt32;
-	fields.push_back(boneIndices);
+Result ValidateVertexInputLayout(
+	std::span<const VertexInputElement> layout,
+	std::span<const ShaderVertexInput> inputs)
+{
+	if (layout.size() > D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT)
+	{
+		return { false, "ValidateVertexInputLayout: Vertex input layout exceeds D3D12 limit." };
+	}
 
-	VertexField boneWeights{};
-	boneWeights.semantic = "BLENDWEIGHT";
-	boneWeights.count = 4;
-	boneWeights.offset = static_cast<UINT>(offsetof(SkinVertex, boneWeights));
-	boneWeights.format = DXGI_FORMAT_R32G32B32A32_FLOAT;
-	boneWeights.inputSlot = 1;
-	fields.push_back(boneWeights);
+	// Validate each layout element for semantic, component count, type, and offset.
+	for (std::size_t index = 0; index < layout.size(); ++index)
+	{
+		const VertexInputElement& element = layout[index];
+		const bool validComponents = element.components >= 1 && element.components <= 4;
 
-	return fields;
+		const bool validType =
+			element.componentType == VertexComponentType::Float32 ||
+			element.componentType == VertexComponentType::UInt32;
+
+		const bool validLocation =
+			element.slot < kMaxVertexStreams &&
+			element.offset % 4 == 0 &&
+			element.offset < kMaxVertexStride;
+
+		if (element.semantic.empty() || !validComponents || !validType)
+		{
+			return { false, "ValidateVertexInputLayout: Vertex input layout element is invalid." };
+		}
+
+		if (!validLocation || element.components * 4 > kMaxVertexStride - element.offset)
+		{
+			return { false, "ValidateVertexInputLayout: Vertex input layout element exceeds stride limit." };
+		}
+
+		ShaderVertexInput key;
+		key.semantic = element.semantic;
+		key.index = element.index;
+
+		if (FindVertexInputElement(layout.first(index), key))
+		{
+			return { false, "ValidateVertexInputLayout: Vertex input layout contains duplicate semantic/index." };
+		}
+	}
+
+	// Validate that every shader input has a matching layout element.
+	for (const ShaderVertexInput& input : inputs)
+	{
+		const auto* element = FindVertexInputElement(layout, input);
+
+		if (!element ||
+			 element->components != input.components ||
+			 element->componentType != input.componentType)
+		{
+			return {
+				false, 
+				"ValidateVertexInputLayout: Vertex input layout does not match the shader semantic " +
+				input.semantic + std::to_string(input.index) };
+		}
+	}
+
+	return {};
 }
 
 namespace
@@ -249,39 +296,43 @@ Result BuildRootSignature(
 	return CreateRootSignature(device, rootSigDesc, output);
 }
 
-Result BuildInputLayout(
+void BuildInputLayout(
+	std::span<const VertexInputElement> layout,
 	std::span<const ShaderVertexInput> vertexInputs,
 	std::vector<D3D12_INPUT_ELEMENT_DESC>& inputElements)
 {
-	auto fields = VertexFields();
+	constexpr DXGI_FORMAT floatFormats[]{
+		DXGI_FORMAT_R32_FLOAT,
+		DXGI_FORMAT_R32G32_FLOAT,
+		DXGI_FORMAT_R32G32B32_FLOAT,
+		DXGI_FORMAT_R32G32B32A32_FLOAT};
 
-	for (const auto& required : vertexInputs)
+	constexpr DXGI_FORMAT uintFormats[]{
+		DXGI_FORMAT_R32_UINT,
+		DXGI_FORMAT_R32G32_UINT,
+		DXGI_FORMAT_R32G32B32_UINT,
+		DXGI_FORMAT_R32G32B32A32_UINT};
+
+	inputElements.reserve(vertexInputs.size());
+
+	for (const ShaderVertexInput& input : vertexInputs)
 	{
-		auto field = std::find_if(
-			fields.begin(), fields.end(),
-			[&](const VertexField& f)
-			{
-				return f.semantic == required.semantic;
-			});
+		const auto& field = *FindVertexInputElement(layout, input);
 
-		if (field == fields.end())
-		{
-			return {false, "BuildPipeline: unsupported vertex semantic."};
-		}
+		const auto& formats =
+			field.componentType == VertexComponentType::UInt32 ?
+			uintFormats : floatFormats;
 
 		D3D12_INPUT_ELEMENT_DESC element{};
-		element.SemanticName = field->semantic;
-		element.SemanticIndex = 0;
-		element.Format = field->format;
-		element.InputSlot = field->inputSlot;
-		element.AlignedByteOffset = field->offset;
+		element.SemanticName = field.semantic.c_str();
+		element.SemanticIndex = field.index;
+		element.Format = formats[field.components - 1];
+		element.InputSlot = field.slot;
+		element.AlignedByteOffset = field.offset;
 		element.InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
-		element.InstanceDataStepRate = 0;
 
 		inputElements.push_back(element);
 	}
-
-	return {};
 }
 
 } // namespace
@@ -303,20 +354,18 @@ Result BuildPipeline(ID3D12Device* device, const PipelineBuildInputs& inputs, Pi
 		}
 	}
 
-	Result prepared = BuildRootSignature(device, inputs, output.rootSignature);
-
-	if (!prepared.IsSuccess())
+	const Result signature = BuildRootSignature(device, inputs, output.rootSignature);
+	if (!signature.IsSuccess())
 	{
-		return prepared;
+		return signature;
 	}
 
 	std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements;
-	prepared = BuildInputLayout(inputs.vertex->metadata.vertexInputs, inputElements);
 
-	if (!prepared.IsSuccess())
-	{
-		return prepared;
-	}
+	BuildInputLayout(
+		inputs.description->inputLayout,
+		inputs.vertex->metadata.vertexInputs,
+		inputElements);
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc{};
 	psoDesc.pRootSignature = output.rootSignature.Get();

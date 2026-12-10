@@ -1,7 +1,12 @@
 #include "App.h"
+#include "RendererAssets/ShaderVariantCompiler.h"
+
+#include <stdexcept>
+#include <system_error>
 
 #include <cstdlib>
 #include <mmsystem.h>
+
 #include "Renderer/Win32WindowOutputDesc.h"
 #include "Engine/Core/Debug/Debug.h"
 #include "Engine/Core/Path/ExecutablePath.h"
@@ -86,6 +91,23 @@ bool App::Initialize()
 
 	m_renderer = std::make_unique<rendering::Renderer>();
 	rendering::RendererConfiguration rendererConfiguration{};
+
+#ifdef ENGINE101_PACKAGED_SHADER_VARIANTS
+	const auto variantDirectory = executableDirectory / "shaders" / "PackagedVariants";
+	std::error_code directoryError;
+
+	if (!std::filesystem::is_directory(variantDirectory, directoryError))
+	{
+		throw std::runtime_error("The game package is missing shaders/PackagedVariants.");
+	}
+
+	rendererConfiguration.shaderVariantBytecode =
+		rendering::assets::MakePackagedShaderVariantReader(variantDirectory);
+#else
+	rendererConfiguration.shaderVariantBytecode =
+		rendering::assets::MakeShaderVariantCompiler(executableDirectory / "Cache" / "ShaderVariants");
+#endif
+
 #ifdef _DEBUG
 	rendererConfiguration.enableDebugLayer = true;
 #endif

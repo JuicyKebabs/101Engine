@@ -1,10 +1,10 @@
 #include "../../Renderer/shaders/Common.hlsli"
+#include "EditorSelectionId.hlsli"
 
 cbuffer PickingParameters : register(b5)
 {
     float4 UVTransform;
     float4 LocalQuadTransform;
-    uint SelectionId;
 };
 
 Texture2D BaseTexture : register(t0);

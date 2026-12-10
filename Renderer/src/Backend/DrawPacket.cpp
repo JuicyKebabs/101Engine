@@ -64,12 +64,12 @@ Result CommandContext::RecordDraw(const DrawPacket& packet)
 
 	if (packet.requiresVertexBuffer)
 	{
-		if (!packet.vertices.BufferLocation || packet.vertices.StrideInBytes == 0)
+		if (packet.vertexViews.empty() || packet.vertexCount == 0)
 		{
 			return detail::Fail("RecordDraw: the selected Shader requires a Vertex Buffer.");
 		}
 
-		UINT availableCount = packet.vertices.SizeInBytes / packet.vertices.StrideInBytes;
+		UINT availableCount = packet.vertexCount;
 
 		if (packet.kind == DrawKind::Indexed)
 		{
@@ -133,21 +133,16 @@ Result CommandContext::RecordDraw(const DrawPacket& packet)
 
 	m_commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-	// Set slot 0 with normal vertices or empty vertex view.
 	if (packet.requiresVertexBuffer)
 	{
-		m_commandList->IASetVertexBuffers(0, 1, &packet.vertices);
+		m_commandList->IASetVertexBuffers(0, static_cast<UINT>(packet.vertexViews.size()), packet.vertexViews.data());
 	}
 	else
 	{
-		// Clear the previous draw's VB binding explicitly for the SV_VertexID path.
-		// The later non-indexed branch likewise removes a previous IB binding.
+		// Procedural shaders use system-generated vertex IDs.
 		D3D12_VERTEX_BUFFER_VIEW emptyVertices{};
 		m_commandList->IASetVertexBuffers(0, 1, &emptyVertices);
 	}
-
-	// Set slot 1 for skin vetrices (if not skinned, empty view is set).
-	m_commandList->IASetVertexBuffers(1, 1, &packet.skinVertices);
 
 	// Record draw command based on if vertices are indexed.
 	if (packet.kind == DrawKind::Indexed)

@@ -4,12 +4,6 @@
 #include "ResourceHandle.h"
 #include "Result.h"
 
-//--------------------------------------------------------------------------
-// GeometryRegistrationResult
-// Registration result for a geometry resource
-// This structure is publicly exposed to the user of the rendering library.
-//--------------------------------------------------------------------------
-
 namespace rendering
 {
 
@@ -20,9 +14,13 @@ struct GeometryData
 {
 	Vector3 boundsCenter;
 	float boundsRadius = 0;
+	bool hasBounds = false;
 	std::uint64_t revision = 0;
 };
 
+// GeometryRegistrationResult
+// Registration result for a geometry resource
+// This structure is publicly exposed to the user of the rendering library.
 struct [[nodiscard]] GeometryRegistrationResult
 {
 	Result status;

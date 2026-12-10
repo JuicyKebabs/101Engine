@@ -18,18 +18,6 @@
 namespace rendering::backend
 {
 
-struct VertexField
-{
-	const char* semantic;
-	UINT count;
-	UINT offset;
-	DXGI_FORMAT format;
-	UINT inputSlot = 0;
-	VertexComponentType componentType = VertexComponentType::Float32;
-};
-
-std::vector<VertexField> VertexFields();
-
 struct PipelineGpuData
 {
 	Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature;
@@ -45,6 +33,14 @@ struct PipelineBuildInputs
 	const graph::OutputLayout* output = nullptr;
 	DepthMode depth = DepthMode::Disabled;
 };
+
+const VertexInputElement* FindVertexInputElement(
+	std::span<const VertexInputElement> layout,
+	const ShaderVertexInput& input);
+
+Result ValidateVertexInputLayout(
+	std::span<const VertexInputElement> layout,
+	std::span<const ShaderVertexInput> inputs);
 
 Result BuildPipeline(ID3D12Device* device, const PipelineBuildInputs& inputs, PipelineGpuData& output);
 

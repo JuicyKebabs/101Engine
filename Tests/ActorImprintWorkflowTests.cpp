@@ -14,7 +14,7 @@
 #include "Engine/Resource/MetaFile.h"
 #include "Engine/Scene/SceneBase.h"
 #include "UI/AssetDragDropPayload.h"
-#include "UI/ActorImprintsPanel.h"
+#include "UI/AssetBrowserPanel.h"
 #include "UI/HierarchyPanel.h"
 #include "UI/Inspector/AssetPicker.h"
 #include "UI/MenuBar.h"
@@ -89,21 +89,16 @@ namespace
 		Fixture fixture;
 		Guid assetGuid;
 
-		ActorImprintsPanel panel;
-		ActorImprintsPanel::Callbacks panelCallbacks;
-		panelCallbacks.onCreate = [&](std::string_view name)
+		std::filesystem::create_directory(fixture.root / "ActorImprints");
+		AssetBrowserPanel::Callbacks panelCallbacks;
+		panelCallbacks.onCreateActorImprint = [&](const std::filesystem::path& directory, std::string_view name)
 		{
 			return ActorImprintAssetWorkflow::Create(
-				name, fixture.assets, fixture.context, assetGuid);
+				directory, name, fixture.assets, fixture.context, assetGuid);
 		};
-		MenuBar::Callbacks menuCallbacks;
-		menuCallbacks.onCreateActorImprint = [&panel]() { panel.RequestCreateDialog(); };
-		Check(MenuBar::DispatchCreateActorImprint(menuCallbacks) &&
-			panel.IsCreateDialogRequested(),
-			"Assets menu intent opens the ActorImprintsPanel shared Create dialog");
-		Check(ActorImprintsPanel::DispatchCreate(panelCallbacks, "Enemy") &&
+		Check(panelCallbacks.onCreateActorImprint("ActorImprints", "Enemy") &&
 			assetGuid.IsValid(),
-			"Panel Create intent reaches the production asset workflow callback");
+			"Asset Browser creation forwards the selected directory to the production workflow");
 		const auto assetPath = fixture.root / "ActorImprints" / "Enemy.imprint";
 		Check(std::filesystem::is_regular_file(assetPath) &&
 			std::filesystem::is_regular_file(assetPath.string() + ".meta") &&
@@ -113,7 +108,7 @@ namespace
 		Check(entry &&
 			entry->type == AssetType::ActorImprint &&
 			entry->relativePath == "ActorImprints/Enemy.imprint",
-			"Created pair is visible at the managed catalog path");
+			"Created pair is visible at the selected catalog path");
 
 		auto definition = ActorImprintAssetDeserializer::Load(assetPath.string(), nullptr);
 		Check(definition &&
@@ -130,16 +125,18 @@ namespace
 		std::filesystem::copy_file(assetPath, legacyPath);
 		Check(MetaFile::Save(legacyPath.string(), legacyGuid) &&
 			fixture.assets.Refresh(),
-			"Legacy root-level ActorImprint fixture is catalogued for compatibility filtering");
-		const auto visibleEntries = ActorImprintsPanel::GetVisibleEntries(fixture.assets);
+			"Root-level ActorImprint fixture is catalogued");
+		AssetBrowserPanel panel;
+		panel.RebuildView(fixture.assets);
+		Check(panel.SelectFolder("Assets/ActorImprints"), "Asset Browser can select the creation folder");
+		const auto& visibleEntries = panel.GetVisibleEntries();
 		Check(visibleEntries.size() == 1 &&
-			visibleEntries.front().guid == assetGuid &&
-			!ActorImprintAssetWorkflow::IsManagedAssetPath("Legacy.imprint"),
-			"Panel catalog model excludes ActorImprints outside the managed directory");
+			visibleEntries.front().guid == assetGuid,
+			"Asset Browser lists the ActorImprint in the selected folder");
 
 		Guid duplicateGuid;
 		Check(!ActorImprintAssetWorkflow::Create(
-			"enemy.IMPRINT", fixture.assets, fixture.context, duplicateGuid) &&
+			"ActorImprints", "enemy.IMPRINT", fixture.assets, fixture.context, duplicateGuid) &&
 			fixture.assets.GetAssetEntries(AssetType::ActorImprint).size() == 2,
 			"Case-insensitive collisions fail without changing the catalog or identity");
 
@@ -158,15 +155,11 @@ namespace
 
 		EditorDocumentManager documents;
 		EditorDocumentId documentId;
-		panelCallbacks.onEdit = [&](const Guid& requestedGuid)
-		{
-			return ActorImprintAssetWorkflow::OpenDocument(requestedGuid, fixture.assets,
-				fixture.system, fixture.context, documents, 1280, 720, documentId);
-		};
-		Check(ActorImprintsPanel::DispatchEdit(panelCallbacks, assetGuid) &&
+		Check(ActorImprintAssetWorkflow::OpenDocument(assetGuid, fixture.assets,
+			fixture.system, fixture.context, documents, 1280, 720, documentId) &&
 			documentId.IsValid() &&
 			documents.GetActiveDocument()->GetSourceAssetGuid() == assetGuid,
-			"Panel Edit intent opens and activates the ActorImprint Document through ET-16");
+			"Open activates the ActorImprint Document");
 
 		// Edit can publish a fresh Document inside RenderImGui, after the
 		// ordinary EditorUpdate. Do not update the Scene in this regression:
@@ -215,12 +208,8 @@ namespace
 			duplicateDocumentId == documentId &&
 			documents.GetDocumentCount() == 1,
 			"Edit deduplicates documents by AssetGUID");
-		panelCallbacks.onDelete = [&](const Guid& requestedGuid)
-		{
-			return ActorImprintAssetWorkflow::Delete(
-				requestedGuid, fixture.assets, fixture.system, documents);
-		};
-		Check(!ActorImprintsPanel::DispatchDelete(panelCallbacks, assetGuid), "Panel Delete intent reports an open Document reference refusal");
+		Check(!ActorImprintAssetWorkflow::Delete(assetGuid, fixture.assets, fixture.system, documents),
+			"Delete refuses to remove an open ActorImprint Document");
 		Check(documents.CloseDocument(documentId, EditorDocumentCloseDecision::Discard) ==
 			EditorDocumentCloseResult::Closed,
 			"The test closes the ActorImprint Document");
@@ -288,7 +277,8 @@ namespace
 		scene.EditorUpdate(0.0f);
 
 		fixture.assets.TakePendingChanges();
-		Check(ActorImprintsPanel::DispatchDelete(panelCallbacks, assetGuid), "Panel Delete intent succeeds after all references are gone");
+		Check(ActorImprintAssetWorkflow::Delete(assetGuid, fixture.assets, fixture.system, documents),
+			"Delete succeeds after all references are gone");
 		Check(!std::filesystem::exists(assetPath) &&
 			!std::filesystem::exists(assetPath.string() + ".meta") &&
 			!fixture.assets.GetAssetEntry(assetGuid) &&
@@ -313,7 +303,7 @@ namespace
 		Guid assetGuid;
 
 		Check(!ActorImprintAssetWorkflow::Create(
-			"Blocked", fixture.assets, fixture.context, assetGuid) &&
+			"ActorImprints", "Blocked", fixture.assets, fixture.context, assetGuid) &&
 			!assetGuid.IsValid() &&
 			!std::filesystem::exists(managedPath / "Blocked.imprint") &&
 			fixture.assets.GetAssetEntries(AssetType::ActorImprint).empty(),

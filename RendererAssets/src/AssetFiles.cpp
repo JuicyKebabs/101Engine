@@ -217,15 +217,18 @@ ImportedAnimationClip CopyanimationClip(const aiAnimation& animation)
 
 }
 
-GeometryDesc MeshData::Description() const
+GeometryDesc MeshData::Description(VertexStreamDesc& skinStream) const
 {
 	GeometryDesc description;
 	description.vertices = vertices;
 	description.indices = indices;
 
-	if (skin.valid)
+	if (skin.valid && !skin.vertexWeights.empty())
 	{
-		description.skinVertices = skin.vertexWeights;
+		skinStream.slot = kSkinWeightStreamSlot;
+		skinStream.stride = sizeof(VertexSkinWeight);
+		skinStream.bytes = std::as_bytes(std::span(skin.vertexWeights));
+		description.streams = std::span(&skinStream, 1);
 	}
 
 	return description;
@@ -605,14 +608,14 @@ Result LoadShader(const std::filesystem::path& absoluteBaseDirectory, const std:
 
 	if (!input)
 	{
-		return Failure("Cannot open compiled Shader.");
+		return Failure("LoadShader: Cannot open compiled Shader.");
 	}
 
 	const std::streamoff size = input.tellg();
 
 	if (size <= 0 || static_cast<std::uintmax_t>(size) > (std::numeric_limits<std::size_t>::max)())
 	{
-		return Failure("Compiled Shader size is invalid.");
+		return Failure("LoadShader: Compiled Shader size is invalid.");
 	}
 
 	std::vector<std::byte> candidate(static_cast<std::size_t>(size));
@@ -620,7 +623,7 @@ Result LoadShader(const std::filesystem::path& absoluteBaseDirectory, const std:
 
 	if (!input.read(reinterpret_cast<char*>(candidate.data()), size))
 	{
-		return Failure("Cannot read complete compiled Shader.");
+		return Failure("LoadShader: Cannot read complete compiled Shader.");
 	}
 
 	output.swap(candidate);

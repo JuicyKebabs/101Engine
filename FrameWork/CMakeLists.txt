@@ -21,5 +21,4 @@ target_link_libraries(
 
 add_dependencies(
     101Framework
-    RendererShaderAssets
-    FrameworkShaderAssets)
+    RendererShaderAssets)

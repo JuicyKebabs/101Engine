@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/Renderer.h"
+#include "EditorSelectionPassShaders.h"
 #include "Engine/Core/GUID/Guid.h"
 #include "Engine/Core/Math/Math.h"
 
@@ -19,11 +20,7 @@ public:
 	explicit EditorRenderAssets(rendering::Renderer& renderer) : m_renderer(renderer) {}
 	~EditorRenderAssets();
 
-	// Receives the frame work built-in skinned vertex shader,
-	// which is used for the selection mask auxiliary pass.
-	rendering::Result Initialize(
-		const std::filesystem::path& shaderDirectory,
-		rendering::ShaderHandle skinnedVertex);
+	rendering::Result Initialize(const std::filesystem::path& shaderDirectory);
 
 	rendering::Result Resize(std::uint32_t width, std::uint32_t height);
 
@@ -65,13 +62,6 @@ private:
 		rendering::DepthMode depth,
 		rendering::FillMode fill);
 
-	rendering::Result AppendMaskMaterial(
-		const rendering::MaterialDesc& source,
-		bool alphaMask,
-		bool  skinned,
-		std::size_t slot,
-		rendering::MaterialHandle& output);
-
 	void AppendColliderObject(
 		rendering::FrameRenderData& frame,
 		rendering::AuxiliaryPass& pass,
@@ -89,12 +79,10 @@ private:
 
 	std::array<rendering::ShaderHandle, 6> m_shaders{};
 	std::array<rendering::PipelineHandle, 4> m_pipelines{};
-	rendering::PipelineHandle m_skinnedMaskPipeline;
+	EditorSelectionPassShaders m_selectionPassShaders;
 	std::array<rendering::GeometryHandle, 3> m_debugGeometry{};
-	std::vector<rendering::MaterialHandle> m_maskMaterials;
 	std::array<rendering::ShaderHandle, 3> m_pickingShaders{};
-	std::array<rendering::PipelineHandle, 3> m_pickingPipelines{};
-	std::vector<rendering::MaterialHandle> m_pickingMaterials;
+	std::array<rendering::PipelineHandle, 2> m_pickingPipelines{};
 
 	rendering::MaterialHandle m_outlineMaterial;
 	rendering::MaterialHandle m_colliderMaterial;

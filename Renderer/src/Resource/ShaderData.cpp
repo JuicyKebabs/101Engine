@@ -14,18 +14,23 @@
 namespace rendering::detail
 {
 
-static_assert(sizeof(Vector2) == 8 && sizeof(Vector3) == 12 && sizeof(Vector4) == 16 && sizeof(Matrix4x4) == 64, "ShaderData: unexpected size of math types.");
+static_assert(
+	sizeof(Vector2) == 8 &&
+	sizeof(Vector3) == 12 &&
+	sizeof(Vector4) == 16 &&
+	sizeof(Matrix4x4) == 64,
+	"ShaderData: unexpected size of math types.");
 
-const MaterialParameter* FindMaterialParameter(const MaterialDesc& material, std::string_view name) noexcept
+const MaterialParameter* FindParameter(std::span<const MaterialParameter> parameters, std::string_view name) noexcept
 {
 	const auto found = std::find_if(
-		material.parameters.begin(), material.parameters.end(),
+		parameters.begin(), parameters.end(),
 		[name](const MaterialParameter& parameter)
 		{
 			return parameter.name == name;
 		});
 
-	return found == material.parameters.end() ? nullptr : &*found;
+	return found == parameters.end() ? nullptr : &*found;
 }
 
 ValueType TypeOf(const MaterialValue& value) noexcept
@@ -114,7 +119,7 @@ Result VariableType(const D3D12_SHADER_TYPE_DESC& type, ShaderVariable& output)
 
 // Check if the given shader constant buffer matches the expected common schema for renderer buffers.
 // b0: RendererFrame, b1: RendererView, b2: RendererLight, b3: RendererPass, b4: RendererObject
-// b5: Free for user-defined constant buffers.
+// b5: Material constants, b6: named constants supplied by the pass for one draw.
 Result CommonSchema(const ShaderConstantBuffer& buffer)
 {
 	struct Field
@@ -143,7 +148,7 @@ Result CommonSchema(const ShaderConstantBuffer& buffer)
 	const char* names[]{"RendererFrame", "RendererView", "RendererLight", "RendererPass", "RendererObject"};
 	const UINT size[]{16, sizeof(ViewConstants), sizeof(DirectionalLight), 16, sizeof(ObjectConstants)};
 
-	if (buffer.binding == 5)
+	if (buffer.binding == kMaterialConstantRegister || buffer.binding == kPassDrawConstantRegister)
 	{
 		if (buffer.name.starts_with("Renderer"))
 		{
@@ -661,7 +666,7 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 			else
 			{
 				// Same two constant buffers must have the same layout (name, size, variables)
-				// for sharing the b5 safely between vertex and pixel shaders.
+				// for sharing a constant register between vertex and pixel shaders.
 				if (!SameLayout(*found, cb))
 				{
 					return {false, "MergeMetadata: VS/PS cbuffer layout mismatch: " + cb.name};
@@ -734,12 +739,12 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 		candidate.colorOutputIsUInt = pixel->colorOutputIsUInt;
 	}
 
-	// Detect duplicate variable names in the common schema (binding 5) and resource names.
+	// Material constants and shader resources share a parameter source.
 	std::set<std::string> names;
 
 	for (const auto& cb : candidate.constants)
 	{
-		if (cb.binding == 5)
+		if (cb.binding == kMaterialConstantRegister)
 		{
 			for (const auto& var : cb.variables)
 			{
@@ -769,26 +774,46 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 
 Result ValidateMaterial(const MaterialDesc& desc)
 {
+	return ValidateMaterialParameters(desc.parameters);
+}
+
+static Result ValidateNamedDrawParameters(
+	std::span<const MaterialParameter> parameters,
+	bool passConstants)
+{
 	std::set<std::string> names;
+	const char* source = passConstants ? "Pass draw parameter" : "Material parameter";
 
 	// Parameter validation.
-	for (const auto& param : desc.parameters)
+	for (const auto& param : parameters)
 	{
-		// Name validation
 		if (param.name.empty())
 		{
-			return {false, "ValidateMaterial: empty Material parameter"};
+			return Fail("ValidateMaterialParameters: " + std::string(source) + " name is empty.");
 		}
 
-		if (param.name.starts_with("Renderer"))
+		const bool rendererParameter = param.name.starts_with("Renderer");
+		const bool reservedForPass = !passConstants && param.name == "SelectionId";
+
+		if (rendererParameter || reservedForPass)
 		{
-			return {false, "ValidateMaterial: reserved Material parameter"};
+			return Fail("ValidateMaterialParameters: " + std::string(source) + " name '" + param.name + "' is reserved.");
 		}
 
-		// Check for duplicate parameter names in the material description.
 		if (!names.insert(param.name).second)
 		{
-			return {false, "ValidateMaterial: duplicate Material parameter"};
+			return Fail("ValidateMaterialParameters: duplicate " + std::string(source) + ": " + param.name);
+		}
+
+		if (passConstants)
+		{
+			const ValueType type = TypeOf(param.value);
+
+			// Pass draw parameters cannot be resource types (Texture2D or StructuredBuffer).
+			if (type == ValueType::Texture2D || type == ValueType::StructuredBuffer)
+			{
+				return Fail("ValidateMaterialParameters: " + std::string(source) + " '" + param.name + "' cannot be a resource type.");
+			}
 		}
 
 		// Value type validation
@@ -835,14 +860,27 @@ Result ValidateMaterial(const MaterialDesc& desc)
 
 		if (!finite)
 		{
-			return {false, "ValidateMaterial: non-finite Material value: " + param.name};
+			return Fail("ValidateMaterialParameters: " + std::string(source) + " '" + param.name + "' contains non-finite values.");
 		}
 	}
 
 	return {};
 }
 
-Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& material, std::vector<std::byte>& output)
+Result ValidateMaterialParameters(std::span<const MaterialParameter> parameters)
+{
+	return ValidateNamedDrawParameters(parameters, false);
+}
+
+Result ValidatePassDrawParameters(std::span<const MaterialParameter> parameters)
+{
+	return ValidateNamedDrawParameters(parameters, true);
+}
+
+Result PackDrawConstants(
+	const ShaderConstantBuffer & layout,
+	std::span<const MaterialParameter> parameters,
+	std::vector<std::byte>& output)
 {
 	// Reserve enough space for the packed material data based on the layout size.
 	std::vector<std::byte> candidate(layout.size);
@@ -856,22 +894,22 @@ Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& mate
 		}
 
 		// Check if the material parameter exists for the given variable name in the layout.
-		const MaterialParameter* found = FindMaterialParameter(material, var.name);
+		const MaterialParameter* found = FindParameter(parameters, var.name);
 
 		if (!found)
 		{
-			return {false, "PackMaterial: missing Material parameter: " + var.name};
+			return {false, "PackDrawConstants: missing draw parameter: " + var.name};
 		}
 
 		// Check if the type of the material parameter matches the expected type in the layout.
 		if (TypeOf(found->value) != var.type)
 		{
 			return {false,
-				"PackMaterial: Material type mismatch: " +
+				"PackDrawConstants: draw parameter type mismatch: " +
 				var.name +
 				" expected=" +
 				std::to_string(static_cast<int>(var.type)) +
-				"actual=" + std::to_string(static_cast<int>(TypeOf(found->value)))};
+				" actual=" + std::to_string(static_cast<int>(TypeOf(found->value))) };
 		}
 
 		Result status;
@@ -885,7 +923,7 @@ Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& mate
 				if constexpr (std::is_same_v<T, TextureHandle>)
 				{
 					// TextureHandle is CPU-side only and cannot be packed into the constant buffer.
-					status = {false, "PackMaterial: Texture cannot be packed as numeric constant"};
+					status = {false, "PackDrawConstants: Texture cannot be packed as numeric constant"};
 				}
 				else
 				{
@@ -894,7 +932,7 @@ Result PackMaterial(const ShaderConstantBuffer& layout, const MaterialDesc& mate
 					{
 						if (var.offset > candidate.size() || count > candidate.size() - var.offset || count > var.size)
 						{
-							status = {false, "PackMaterial: Material packing range invalid"};
+							status = {false, "PackDrawConstants: Material packing range invalid"};
 						}
 						else
 						{

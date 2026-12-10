@@ -99,7 +99,10 @@ struct DrawRange
 struct RenderObject
 {
 	GeometryHandle geometry;
-	MaterialHandle material;
+	
+	MaterialBinding materialBinding;			// Defines how the object looks.
+	VertexFactoryBinding vertexFactoryBinding;	// Defines how the object is shaped.
+
 	Matrix4x4 world = Matrix4x4::Identity();
 	Vector4 tint{ 1, 1, 1, 1 };
 
@@ -153,6 +156,8 @@ struct AuxiliaryDraw
 {
 	std::size_t objectIndex = 0;
 	std::optional<MaterialHandle> materialOverride;
+	std::optional<PipelineHandle> pipelineOverride;
+	PassDrawParameters passParameters;
 };
 
 enum class AuxiliaryStage
@@ -181,6 +186,8 @@ struct AuxiliaryPass
 	std::array<float, 4> clearColor{};
 	bool useSourceDepth = false;
 	std::vector<AuxiliaryDraw> draws;
+
+	PassShaderHandle passShader;	// Shader for the auxiliary pass.
 };
 
 // Submit owns these values. Resource contents are selected during Render.
@@ -195,6 +202,8 @@ struct FrameRenderData
 	std::vector<AuxiliaryPass> auxiliaryPasses;
 	std::optional<DirectionalLight> directionalLight;
 	float time = 0;
+
+	PassShaderHandle shadowPassShader;	// Temporal shader before installing a user-specified rnedering pass.
 
 private:
 	friend class Renderer;

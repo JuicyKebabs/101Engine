@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Graphics/RenderData.h"
+#include "Engine/Resource/AssetReference.h"
 #include "Engine/Resource/MeshHandle.h"
 #include "Engine/Resource/Texture.h"
 #include "Renderer/DrawTypes.h"
@@ -8,6 +9,7 @@
 #include <vector>
 
 class SceneBase;
+class Actor;
 struct EngineContext;
 struct GeometryInfo;
 
@@ -29,7 +31,7 @@ struct ComponentMaterialState
 {
 	TextureHandle textureHandle;
 	rendering::MaterialHandle handle;
-	rendering::MaterialDesc description;
+	rendering::ShaderMaterialDesc description;
 	bool screen = false;
 };
 
@@ -37,7 +39,26 @@ struct SubmeshRenderTemplate
 {
 	MeshDesc meshDesc;
 	ComponentMaterialState materialDesc;
+	rendering::ShaderMaterialDesc shaderMaterial;
 	Matrix4x4 localToModel = Matrix4x4::Identity();
+};
+
+// Manages the optional Material reference for a MeshRenderer and SkinnedMeshRenderer.
+// An optional asset applied to every submesh. AssetManager owns its Material.
+class MeshMaterialReference
+{
+public:
+	const AssetReference<MaterialAsset>& Get() const { return m_reference; }
+	bool TrySet(Actor* owner, const AssetReference<MaterialAsset>& reference);
+	bool Resolve(Actor* owner, SceneBase& scene);
+	rendering::MaterialHandle ForDraw(const SceneBase& scene) const;
+
+private:
+	bool Acquire(SceneBase& scene, const Guid& guid);
+
+	AssetReference<MaterialAsset> m_reference;
+	rendering::MaterialHandle m_handle;
+	const SceneBase* m_boundScene = nullptr;
 };
 
 using MeshRenderTemplate = std::vector<SubmeshRenderTemplate>;

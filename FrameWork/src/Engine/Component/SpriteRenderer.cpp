@@ -133,8 +133,7 @@ AssetPrepareResult SpriteRenderer::PrepareTextureAssetState(
 
 	if (context->pRenderAssets)
 	{
-		material.description = context->pRenderAssets->MakeMaterial(
-			false,
+		material.description = context->pRenderAssets->MakeQuadMaterial(
 			material.screen,
 			material.textureHandle,
 			m_uvScale,
@@ -142,6 +141,7 @@ AssetPrepareResult SpriteRenderer::PrepareTextureAssetState(
 			m_pivot,
 			m_flipX,
 			m_flipY);
+
 		material.handle = context->pAssetManager->RegisterSceneMaterial(*scene, material.description);
 	}
 
@@ -322,8 +322,7 @@ bool SpriteRenderer::SynchronizeRenderResources()
 		return true; // Keep the diagnosed Renderer Material fallback; do not re-register every Frame.
 	}
 
-	auto description = context->pRenderAssets->MakeMaterial(
-		false,
+	auto description = context->pRenderAssets->MakeQuadMaterial(
 		screen,
 		material.textureHandle,
 		m_uvScale,
@@ -331,6 +330,7 @@ bool SpriteRenderer::SynchronizeRenderResources()
 		m_pivot,
 		m_flipX,
 		m_flipY);
+
 	const auto updated = context->pRenderer->UpdateMaterial(material.handle, description);
 
 	if (!updated.IsSuccess())

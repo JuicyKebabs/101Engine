@@ -3,6 +3,7 @@
 #include "Renderer/Renderer.h"
 #include "Renderer/Win32WindowOutputDesc.h"
 #include "SkinningDemo.h"
+#include "RendererAssets/ShaderVariantCompiler.h"
 #include "RendererAssets/AssetFiles.h"
 
 #include <intrin.h>
@@ -256,6 +257,21 @@ namespace
 		RendererConfiguration configuration;
 		configuration.enableDebugLayer = true;
 		configuration.enableGpuValidation = true;
+		std::filesystem::path shaderDirectory;
+		if (useSkinningDemo)
+		{
+			try
+			{
+				const auto executableDirectory = sandbox::GetExecutableDirectory();
+				shaderDirectory = executableDirectory / "shaders";
+				configuration.shaderVariantBytecode =
+					assets::MakeShaderVariantCompiler(executableDirectory / "Cache" / "ShaderVariants");
+			}
+			catch (const std::exception&)
+			{
+				return { false, "Cannot resolve the Sandbox shader directory." };
+			}
+		}
 		Result result = renderer.Initialize(configuration);
 		if (!result.IsSuccess())
 		{
@@ -289,28 +305,7 @@ namespace
 		sandbox::SkinningDemo skinningDemo;
 		if (useSkinningDemo)
 		{
-			std::filesystem::path shaderDirectory;
-			try
-			{
-				shaderDirectory = sandbox::GetExecutableDirectory() / L"shaders";
-			}
-			catch (const std::exception&)
-			{
-				return { false, "Cannot resolve the Sandbox shader directory." };
-			}
-			const auto vs = LoadAndRegisterShader(renderer, shaderDirectory, "SkinnedMeshVS.cso", ShaderStage::Vertex);
-			if (!vs.result.IsSuccess())
-			{
-				return vs.result;
-			}
-
-			const auto ps = LoadAndRegisterShader(renderer, shaderDirectory, "LitPS.cso", ShaderStage::Pixel);
-			if (!ps.result.IsSuccess())
-			{
-				return ps.result;
-			}
-
-			result = sandbox::PrepareSkinningDemo(renderer, vs.handle, ps.handle, skinningDemo);
+			result = sandbox::PrepareSkinningDemo(renderer, shaderDirectory, skinningDemo);
 		}
 		else
 		{
@@ -388,7 +383,18 @@ namespace
 					result = sandbox::UpdateSkinningPose(renderer, skinningDemo.palettes[1], sandbox::SkinningPose::Blend);
 				}
 
-				sandbox::AppendSkinningDemo(frame, skinningDemo);
+					if (GetAsyncKeyState('4') & 1)
+				{
+					skinningDemo.amplitude = skinningDemo.amplitude > 0.0f ? 0.0f : 0.24f;
+				}
+				if (GetAsyncKeyState('5') & 1)
+				{
+					skinningDemo.alphaCutoff = skinningDemo.alphaCutoff > 0.0f ? 0.0f : 0.5f;
+				}
+
+				const float aspect = static_cast<float>(width) / static_cast<float>(height);
+				const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+				sandbox::AppendSkinningDemo(frame, view, skinningDemo, aspect, seconds);
 			}
 			else
 			{
@@ -409,7 +415,7 @@ namespace
 					geometry.vertexCount = 3;
 
 					RenderObject object;
-					object.material = triangle.material;
+					object.materialBinding.handle = triangle.material;
 					object.procedural = geometry;
 					frame.objects.push_back(object);
 				}
@@ -447,8 +453,8 @@ namespace
 				return { false, rendered.diagnostics.front().message };
 			}
 
-			// A Scene view also records the display transform draw.
-			const std::size_t expectedDraws = useSkinningDemo ? skinningDemo.materials.size() + 1 : triangles.size();
+			// The skinning demo records four visible draws, three shadow draws and the display transform.
+			const std::size_t expectedDraws = useSkinningDemo ? 8 : triangles.size();
 			if (rendered.drawnObjects != expectedDraws)
 			{
 				return { false, "Unexpected Sandbox draw count." };

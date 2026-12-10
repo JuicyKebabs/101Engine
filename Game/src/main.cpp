@@ -1,7 +1,9 @@
 #include "App/App.h"
 #include "Engine/Core/Path/PathManager.h"
 #include "Engine/Core/Path/ExecutablePath.h"
+
 #include <objbase.h>
+#include <system_error>
 
 int WINAPI WinMain(
 	HINSTANCE,
@@ -10,6 +12,21 @@ int WINAPI WinMain(
 	int)
 {
 	const auto executablePath = GetExecutableDirectory() / L"101Game.exe";
+
+#ifdef ENGINE101_PACKAGED_SHADER_VARIANTS
+	std::error_code projectFileError;
+
+	const bool hasLocalProjectFile =
+		std::filesystem::is_regular_file(
+			executablePath.parent_path() / L"project.101",
+			projectFileError);
+
+	if (!hasLocalProjectFile)
+	{
+		MessageBoxW(nullptr, L"The game package is missing project.101.", L"101Engine", MB_OK);
+		return EXIT_FAILURE;
+	}
+#endif
 
 	if (!PathManager::Initialize(executablePath.string()))
 	{
@@ -51,5 +68,6 @@ int WINAPI WinMain(
 	// Partial initialization follows the same reverse ownership order.
 	app->Terminate();
 	CoUninitialize();
+
 	return exitCode;
 }
