@@ -4,7 +4,6 @@
 #include "RendererAssets/MeshShaderVariants.h"
 #include "Engine/Core/Math/Math.h"
 
-#include <array>
 #include <filesystem>
 
 //----------------------------------------------------------------------------------------------------
@@ -26,9 +25,8 @@ public:
 	rendering::TextureHandle White() const noexcept { return m_white; }
 	const rendering::assets::MeshShaderVariants & MeshShaders() const noexcept { return m_meshShaders; }
 	rendering::ShaderMaterialDesc MakeMeshMaterial(bool screen, rendering::TextureHandle texture) const;
-	rendering::PipelineHandle TexturedPipeline(bool screen) const noexcept;
 	
-	rendering::MaterialDesc MakeMaterial(
+	rendering::ShaderMaterialDesc MakeQuadMaterial(
 		bool screen,
 		rendering::TextureHandle texture,
 		const Vector2& uvScale,
@@ -39,10 +37,6 @@ public:
 
 private:
 	rendering::Renderer* m_renderer = nullptr;
-
-	std::array<rendering::ShaderHandle, 2> m_shaders{};
-	std::array<rendering::PipelineHandle, 2> m_pipelines{};
-
 	rendering::assets::MeshShaderVariants m_meshShaders;
 
 	rendering::GeometryHandle m_quad;	// Standard quad geometry

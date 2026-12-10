@@ -216,7 +216,7 @@ bool MeshRenderer::ResolveReferences(SceneBase& scene)
 {
 	if (!m_pendingMeshAssetId)
 	{
-		return true;
+		return m_materialAsset.Resolve(GetOwner(), scene);
 	}
 
 	Actor* actor = GetOwner();
@@ -234,7 +234,7 @@ bool MeshRenderer::ResolveReferences(SceneBase& scene)
 	}
 
 	CommitMeshAssetState(std::move(prepared));
-	return true;
+	return m_materialAsset.Resolve(GetOwner(), scene);
 }
 
 Matrix4x4 MeshRenderer::BuildWorldMatrix(Transform* transform) const

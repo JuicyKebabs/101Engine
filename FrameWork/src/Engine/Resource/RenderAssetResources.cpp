@@ -1,9 +1,65 @@
 #include "RenderAssetResources.h"
 #include "Engine/Core/Math/Math.h"
 #include "Engine/Core/Debug/Debug.h"
-#include "RendererAssets/AssetFiles.h"
 
+#include <array>
 #include <vector>
+
+namespace
+{
+
+// Pack the parameters for a textured material into a vector of MaterialParameter values.
+std::vector<rendering::MaterialParameter> MakeTexturedParameters(
+	rendering::TextureHandle texture,
+	const Vector2 & uvScale,
+	const Vector2 & uvOffset,
+	const Vector2 & pivot,
+	bool flipX,
+	bool flipY)
+{
+	Vector4 white = { 1, 1, 1, 1 };
+	rendering::MaterialParameter baseColor;
+	baseColor.name = "BaseColor";
+	baseColor.value = white;
+
+	Vector4 uv;
+	uv.x = uvScale.x;
+	uv.y = uvScale.y;
+	uv.z = uvOffset.x;
+	uv.w = uvOffset.y;
+	rendering::MaterialParameter uvParameter;
+	uvParameter.name = "UVTransform";
+	uvParameter.value = uv;
+
+	Vector4 localQuad;
+	localQuad.x = flipX ? -1.0f : 1.0f;
+	localQuad.y = flipY ? -1.0f : 1.0f;
+	localQuad.z = (0.5f - pivot.x) * localQuad.x;
+	localQuad.w = (0.5f - pivot.y) * localQuad.y;
+	rendering::MaterialParameter localParameter;
+	localParameter.name = "LocalQuadTransform";
+	localParameter.value = localQuad;
+
+	rendering::MaterialParameter textureParameter;
+	textureParameter.name = "BaseTexture";
+	textureParameter.value = texture;
+
+	rendering::MaterialParameter alphaCutoff;
+	alphaCutoff.name = "AlphaCutoff";
+	alphaCutoff.value = 0.0f;
+
+	std::vector<rendering::MaterialParameter> parameters;
+	parameters.reserve(5);
+	parameters.push_back(baseColor);
+	parameters.push_back(uvParameter);
+	parameters.push_back(localParameter);
+	parameters.push_back(textureParameter);
+	parameters.push_back(alphaCutoff);
+
+	return parameters;
+}
+
+}
 
 RenderAssetResources::~RenderAssetResources()
 {
@@ -23,67 +79,6 @@ bool RenderAssetResources::Initialize(
 
 	try
 	{
-		const std::array<const char*, 2> shaderFiles{
-			"MeshVS.cso",
-			"TexturePS.cso"};
-
-		for (std::size_t index = 0; index < shaderFiles.size(); ++index)
-		{
-			std::vector<std::byte> bytes;
-			rendering::Result loaded = rendering::assets::LoadShader(absoluteShaderDirectory, shaderFiles[index], bytes);
-
-			if (!loaded.IsSuccess())
-			{
-				DBG("Standard Shader: %s", loaded.message.c_str());
-				Finalize();
-				return false;
-			}
-
-			rendering::ShaderDesc description;
-			const bool isVertex = index == 0;
-			description.stage = isVertex ? rendering::ShaderStage::Vertex : rendering::ShaderStage::Pixel;
-			description.bytecode = bytes;
-
-			auto registration = renderer.RegisterShader(description);
-
-			if (!registration.result.IsSuccess())
-			{
-				DBG("Standard Shader: %s", registration.result.message.c_str());
-				Finalize();
-				return false;
-			}
-
-			m_shaders[index] = registration.handle;
-		}
-
-		for (std::size_t index = 0; index < m_pipelines.size(); ++index)
-		{
-			const bool screen = index != 0;
-
-			rendering::PipelineDesc description;
-			description.vertexShader = m_shaders[0];
-			description.pixelShader = m_shaders[1];
-			description.blend = rendering::BlendMode::Alpha;
-			description.cull = rendering::CullMode::None;
-			description.depth = rendering::DepthMode::Disabled;
-
-			if (!screen)
-			{
-				description.depth = rendering::DepthMode::ReadOnly;
-			}
-
-			auto registration = renderer.RegisterPipeline(description);
-
-			if (!registration.result.IsSuccess())
-			{
-				DBG("Standard Pipeline: %s", registration.result.message.c_str());
-				Finalize();
-				return false;
-			}
-
-			m_pipelines[index] = registration.handle;
-		}
-
 		const auto meshShaders =
 			rendering::assets::RegisterMeshShaderVariants(
 				renderer, absoluteShaderDirectory / "MeshVariants",
@@ -175,31 +170,6 @@ void RenderAssetResources::Finalize() noexcept
 
 	// Logical destruction happens before Renderer/Window shutdown. GPU Fence
 	// collection remains entirely inside Renderer, including partial startup.
-	for (auto handle : m_pipelines)
-	{
-		if (handle != rendering::PipelineHandle{})
-		{
-			const auto result = m_renderer->DestroyPipeline(handle);
-
-			if (!result.IsSuccess())
-			{
-				DBG("Standard Pipeline destruction: %s", result.message.c_str());
-			}
-		}
-	}
-
-	for (auto handle : m_shaders)
-	{
-		if (handle != rendering::ShaderHandle{})
-		{
-			const auto result = m_renderer->DestroyShader(handle);
-
-			if (!result.IsSuccess())
-			{
-				DBG("Standard Shader destruction: %s", result.message.c_str());
-			}
-		}
-	}
 
 	if (m_quad != rendering::GeometryHandle{})
 	{
@@ -222,8 +192,6 @@ void RenderAssetResources::Finalize() noexcept
 	}
 
 	m_meshShaders = {};
-	m_pipelines = {};
-	m_shaders = {};
 	m_quad = rendering::GeometryHandle{};
 	m_white = rendering::TextureHandle{};
 	m_renderer = nullptr;
@@ -234,28 +202,16 @@ rendering::ShaderMaterialDesc RenderAssetResources::MakeMeshMaterial(
 	rendering::TextureHandle texture) const
 {
 	const Vector2 pivot(0.5f, 0.5f);
-	auto defaults = MakeMaterial(screen, texture, Vector2::One(), Vector2::Zero(), pivot, false, false);
 
 	rendering::ShaderMaterialDesc description;
 	description.shader = m_meshShaders.lit;
 	description.renderSettings.cull = rendering::CullMode::None;
 	description.renderSettings.depth = screen ? rendering::DepthMode::Disabled : rendering::DepthMode::ReadWrite;
-	description.parameters = std::move(defaults.parameters);
-
-	rendering::MaterialParameter alphaCutoff;
-	alphaCutoff.name = "AlphaCutoff";
-	alphaCutoff.value = 0.0f;
-	description.parameters.push_back(alphaCutoff);
 
 	return description;
 }
 
-rendering::PipelineHandle RenderAssetResources::TexturedPipeline(bool screen) const noexcept
-{
-	return m_pipelines[screen ? 1 : 0];
-}
-
-rendering::MaterialDesc RenderAssetResources::MakeMaterial(
+rendering::ShaderMaterialDesc RenderAssetResources::MakeQuadMaterial(
 	bool screen,
 	rendering::TextureHandle texture,
 	const Vector2& uvScale,
@@ -264,42 +220,16 @@ rendering::MaterialDesc RenderAssetResources::MakeMaterial(
 	bool flipX,
 	bool flipY) const
 {
-	Vector4 white;
-	white.x = 1;
-	white.y = 1;
-	white.z = 1;
-	white.w = 1;
-	rendering::MaterialParameter baseColor;
-	baseColor.name = "BaseColor";
-	baseColor.value = white;
+	rendering::ShaderMaterialDesc description;
+	description.shader = m_meshShaders.quad;
+	description.renderSettings.blend = rendering::BlendMode::Alpha;
+	description.renderSettings.cull = rendering::CullMode::None;
+	description.renderSettings.depth = rendering::DepthMode::ReadOnly;
 
-	Vector4 uv;
-	uv.x = uvScale.x;
-	uv.y = uvScale.y;
-	uv.z = uvOffset.x;
-	uv.w = uvOffset.y;
-	rendering::MaterialParameter uvParameter;
-	uvParameter.name = "UVTransform";
-	uvParameter.value = uv;
+	if (screen)
+	{
+		description.renderSettings.depth = rendering::DepthMode::Disabled;
+	}
 
-	Vector4 localQuad;
-	localQuad.x = flipX ? -1.0f : 1.0f;
-	localQuad.y = flipY ? -1.0f : 1.0f;
-	localQuad.z = (0.5f - pivot.x) * localQuad.x;
-	localQuad.w = (0.5f - pivot.y) * localQuad.y;
-	rendering::MaterialParameter localParameter;
-	localParameter.name = "LocalQuadTransform";
-	localParameter.value = localQuad;
-
-	rendering::MaterialParameter textureParameter;
-	textureParameter.name = "BaseTexture";
-	textureParameter.value = texture;
-
-	rendering::MaterialDesc description;
-	description.pipeline = TexturedPipeline(screen);
-	description.parameters.push_back(baseColor);
-	description.parameters.push_back(uvParameter);
-	description.parameters.push_back(localParameter);
-	description.parameters.push_back(textureParameter);
 	return description;
 }

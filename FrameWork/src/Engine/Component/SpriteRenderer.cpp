@@ -133,7 +133,7 @@ AssetPrepareResult SpriteRenderer::PrepareTextureAssetState(
 
 	if (context->pRenderAssets)
 	{
-		material.description = context->pRenderAssets->MakeMaterial(
+		material.description = context->pRenderAssets->MakeQuadMaterial(
 			material.screen,
 			material.textureHandle,
 			m_uvScale,
@@ -322,7 +322,7 @@ bool SpriteRenderer::SynchronizeRenderResources()
 		return true; // Keep the diagnosed Renderer Material fallback; do not re-register every Frame.
 	}
 
-	auto description = context->pRenderAssets->MakeMaterial(
+	auto description = context->pRenderAssets->MakeQuadMaterial(
 		screen,
 		material.textureHandle,
 		m_uvScale,

@@ -44,7 +44,7 @@ struct ShaderCompositionResult
 	ShaderCompileDesc compileDesc;
 };
 
-struct ShaderCompileResult
+struct [[nodiscard]] ShaderCompileResult
 {
 	Result result;
 	std::vector<std::byte> bytecode;					// Compiled DXIL bytecode.
@@ -55,9 +55,21 @@ struct ShaderCompileResult
 };
 
 // Compose shaders from the pass, material, and vertex factory sources.
-[[nodiscard]] ShaderCompositionResult ComposeShader(const ShaderCompositionDesc& desc);
+ShaderCompositionResult ComposeShader(const ShaderCompositionDesc& desc);
 
 // Compile a shader from the given source and options. Returns the compiled bytecode, diagnostics, and any dependencies.
-[[nodiscard]] ShaderCompileResult CompileShader(const ShaderCompileDesc& desc);
+ShaderCompileResult CompileShader(const ShaderCompileDesc& desc);
+
+// Save the compiled shader bytecode (DXIL)
+// to a binary file in the specified directory.
+ShaderCompileResult BakePackagedShaderStage(
+	const ShaderCompileDesc& desc,
+	const std::filesystem::path& directory);
+
+// Load the compiled shader bytecode (DXIL)
+// from a binary file in the specified directory.
+ShaderCompileResult ReadPackagedShaderStage(
+	const ShaderCompileDesc& desc,
+	const std::filesystem::path& directory);
 
 }

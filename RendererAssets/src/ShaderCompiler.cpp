@@ -525,6 +525,58 @@ std::string MakeCacheKey(
 	return Hex(digest);
 }
 
+// Make the path where the compiled shader will be stored in the cache directory.
+// ShaderCompileDesc is for the composed shader.
+Result MakePackagedShaderPath(const ShaderCompileDesc& desc, const Path& directory, Path& output)
+{
+	Path mainPath;
+	Result result = ValidateSource(desc.source, mainPath);
+
+	if (!result.IsSuccess())
+	{
+		return result;
+	}
+
+	SourceIndex index;
+	result = BuildIncludeIndex(desc, mainPath, index);
+
+	if (!result.IsSuccess())
+	{
+		return result;
+	}
+
+	std::vector<std::wstring> arguments;
+	result = BuildArguments(mainPath, desc.options, arguments);
+
+	if (!result.IsSuccess())
+	{
+		return result;
+	}
+
+	std::set<Path> suppliedIncludes;
+
+	for (const auto& entry : index)
+	{
+		suppliedIncludes.insert(entry.first);
+	}
+
+	const std::string key =
+		MakeCacheKey(
+			"101Engine.ShaderPackage.v1",
+			desc.source,
+			arguments,
+			index,
+			suppliedIncludes);
+
+	if (key.empty())
+	{
+		return Failure("Shader Compiler: Failed to generate cache key.");
+	}
+
+	output = directory / (key + ".bin");
+	return {};
+}
+
 // Load the cached .bin file and verify its integrity using the SHA-256 digest stored in the first 32 bytes of the file.
 // Cached file is consist of the first 32 bytes as the SHA-256 digest of the bytecode, followed by the actual DXIL bytecode.
 // This function compare the stored digest with the computed digest of the DXIL bytecode
@@ -848,6 +900,50 @@ ShaderCompileResult CompileShader(const ShaderCompileDesc& desc)
 		{
 			AppendDiagnostic(output.diagnostics, "Shader Compiler : Failed to save shader cache.");
 		}
+	}
+
+	return output;
+}
+
+ShaderCompileResult BakePackagedShaderStage(
+	const ShaderCompileDesc& desc,
+	const std::filesystem::path& directory)
+{
+	ShaderCompileResult output;
+	Path filePath;
+	output.result = MakePackagedShaderPath(desc, directory, filePath);
+
+	if (!output.result.IsSuccess())
+	{
+		return output;
+	}
+
+	ShaderCompileDesc bakeDesc = desc;
+	bakeDesc.options.cacheDirectory.clear();	// Disable caching for the bake operation.
+	output = CompileShader(bakeDesc);
+
+	if (!output.result.IsSuccess())
+	{
+		return output;
+	}
+
+	if (!SaveCachedBytecode(filePath, output.bytecode))
+	{
+		output.result = Failure("Shader Compiler: Failed to save packaged shader.");
+	}
+
+	return output;
+}
+
+ShaderCompileResult ReadPackagedShaderStage(const ShaderCompileDesc& desc, const Path& directory)
+{
+	ShaderCompileResult output;
+	Path filePath;
+	output.result = MakePackagedShaderPath(desc, directory, filePath);
+
+	if (output.result.IsSuccess() && !LoadCachedBytecode(filePath, output.bytecode))
+	{
+		output.result = Failure("Shader package: Missing or invalid bytecode at " + Utf8(filePath));
 	}
 
 	return output;

@@ -62,7 +62,7 @@ UIImage::AssetPrepareResult UIImage::PrepareTextureAssetState(
 		centerPivot.x = 0.5f;
 		centerPivot.y = 0.5f;
 
-		element.materialDesc.description = context->pRenderAssets->MakeMaterial(
+		element.materialDesc.description = context->pRenderAssets->MakeQuadMaterial(
 			element.materialDesc.screen,
 			element.materialDesc.textureHandle,
 			m_uvScale,

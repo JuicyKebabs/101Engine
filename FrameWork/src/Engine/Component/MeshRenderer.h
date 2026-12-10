@@ -43,7 +43,20 @@ public:
 	const std::vector<SubmeshRenderTemplate>& GetRenderTemplates() const { return m_templates; }
 	const MeshRendererProxy& GetRenderProxy();
 	bool IsConfigured() const override { return !m_templates.empty(); }
+	
 	AssetReference<MeshAsset> GetMeshAssetReference() const;
+	AssetReference<MaterialAsset> GetMaterialAssetReference() const { return m_materialAsset.Get(); }
+
+	bool TrySetMaterialAssetReference(const AssetReference<MaterialAsset>& value)
+	{
+		return m_materialAsset.TrySet(GetOwner(), value);
+	}
+
+	rendering::MaterialHandle GetDrawMaterial(const SceneBase& scene) const
+	{
+		return m_materialAsset.ForDraw(scene);
+	}
+
 	bool TrySetMeshAssetReference(const AssetReference<MeshAsset>& value);
 	Guid GetAssetId() const;
 	bool ResolveReferences(SceneBase& scene) override;
@@ -56,9 +69,11 @@ private:
 		std::vector<SubmeshRenderTemplate> templates;
 	};
 
-	std::vector<SubmeshRenderTemplate> m_templates;
-	MeshRendererProxy m_proxy;
+	std::vector<SubmeshRenderTemplate> m_templates;	// Static information for each submesh.
+	MeshRendererProxy m_proxy;						// Dynamic information for rendering, rebuilt when transform or templates change.
+	MeshMaterialReference m_materialAsset;			// Optional Material asset applied to every submesh.
 	Guid m_meshAssetId;
+
 	std::optional<Guid> m_pendingMeshAssetId;
 
 private:

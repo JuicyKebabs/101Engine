@@ -102,7 +102,7 @@ namespace
 
 		Fixture()
 		{
-			std::filesystem::create_directories(root);
+			std::filesystem::create_directories(root / "ActorImprints");
 			Check(assets.Initialize(root.string(), nullptr, nullptr), "E2E asset catalog initializes");
 			context.pAssetManager = &assets;
 			context.pActorImprintSystem = &system;
@@ -190,7 +190,7 @@ namespace
 		Guid assetGuid;
 
 		Check(ActorImprintAssetWorkflow::Create(
-			"EndToEnd", fixture.assets, fixture.context, assetGuid),
+			"ActorImprints", "EndToEnd", fixture.assets, fixture.context, assetGuid),
 			"E2E Create publishes the new ActorImprint");
 		fixture.assets.TakePendingChanges();
 

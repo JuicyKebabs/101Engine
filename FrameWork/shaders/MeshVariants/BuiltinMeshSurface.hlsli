@@ -13,10 +13,14 @@ cbuffer MeshMaterialParameter : register(b5)
 Texture2D BaseTexture : register(t0);
 SamplerState LinearWrap : register(s0);
 
+float4 SampleMaterialTexture(float2 uv)
+{
+    return BaseTexture.Sample(LinearWrap, ApplyMaterialUV(uv, UVTransform));
+}
+
 float4 EvaluateSurface(SurfaceInput input)
 {
-    float2 uv = ApplyMaterialUV(input.uv, UVTransform);
-    return BaseTexture.Sample(LinearWrap, uv) * BaseColor * input.color;
+    return SampleMaterialTexture(input.uv) * BaseColor * input.color;
 }
 
 float GetAlphaCutoff()

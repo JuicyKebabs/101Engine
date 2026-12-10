@@ -438,11 +438,23 @@ rendering::Result RenderSystem::AppendFrame(
 		const SubmissionSource& source,
 		const SubmeshRenderTemplate& renderTemplate,
 		const Matrix4x4& actorWorld,
-		rendering::BufferHandle paletteBuffer)
+		rendering::BufferHandle paletteBuffer,
+		rendering::MaterialHandle materialOverride)
 		{
 			rendering::RenderObject object;
 			object.geometry = renderTemplate.meshDesc.meshHandle;
-			object.materialBinding.handle = renderTemplate.materialDesc.handle;
+
+			// Applying the material override if provided,
+			// otherwise use the material from the render template.
+			if (materialOverride != rendering::MaterialHandle{})
+			{
+				object.materialBinding.handle = materialOverride;
+			}
+			else
+			{
+				object.materialBinding.handle = renderTemplate.materialDesc.handle;
+			}
+
 			object.world = renderTemplate.localToModel * actorWorld * worldToCanvas;
 			object.tint = source.component->GetColor();
 			object.castShadow = source.component->GetCastShadow() && !source.screen;
@@ -455,6 +467,7 @@ rendering::Result RenderSystem::AppendFrame(
 			{
 				object.vertexFactoryBinding.handle = skinned ? meshShaders->skinnedMesh : meshShaders->staticMesh;
 			}
+
 			if (skinned)
 			{// For skinned meshes, override the bone palette parameter with the current palette buffer.
 				rendering::MaterialParameter palette;
@@ -487,11 +500,12 @@ rendering::Result RenderSystem::AppendFrame(
 		{
 			auto* renderer = static_cast<MeshRenderer*>(source.component);
 			const auto& proxy = renderer->GetRenderProxy();
+			const auto material = renderer->GetDrawMaterial(*m_scene);
 
 			for (const auto& renderTemplate : renderer->GetRenderTemplates())
 			{
 				const rendering::BufferHandle noPalette;
-				appendMesh(source, renderTemplate, proxy.common.worldMatrix, noPalette);
+				appendMesh(source, renderTemplate, proxy.common.worldMatrix, noPalette, material);
 			}
 
 			continue;
@@ -503,6 +517,7 @@ rendering::Result RenderSystem::AppendFrame(
 			const auto* renderer = static_cast<const SkinnedMeshRenderer*>(source.component);
 			const auto* transform = renderer->GetOwner()->GetComponentByClass<Transform>();
 			const Matrix4x4 actorWorld = transform ? transform->GetWorldMatrix() : Matrix4x4::Identity();
+			const auto material = renderer->GetDrawMaterial(*m_scene);
 
 			// Update the skinned mesh's palette buffer with the current CPU palette before rendering.
 			// Skinning palettes have already been built by the AnimationSystem and stored in the SkinnedMeshRenderer component.
@@ -531,7 +546,7 @@ rendering::Result RenderSystem::AppendFrame(
 					}
 				}
 
-				appendMesh(source, submesh.renderTemplate, actorWorld, submesh.paletteBuffer);
+				appendMesh(source, submesh.renderTemplate, actorWorld, submesh.paletteBuffer, material);
 			}
 
 			continue;
@@ -555,6 +570,12 @@ rendering::Result RenderSystem::AppendFrame(
 			rendering::RenderObject object;
 			object.geometry = context->pRenderAssets->Quad();	// Use built-in quad geometry for SpriteRenderer and UIRenderer.
 			object.materialBinding.handle = material.handle;
+			if (meshShaders && material.handle != rendering::MaterialHandle{})
+			{
+				object.vertexFactoryBinding.handle = meshShaders->staticMesh;
+			}
+
+
 			object.world = world;
 			object.tint = common.color;
 			object.billboard = billboard;

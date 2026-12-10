@@ -380,7 +380,7 @@ bool SkinnedMeshRenderer::ResolveReferences(SceneBase& scene)
 	// Resolve only if there is a pending mesh asset id to resolve.
 	if (!m_pendingMeshAssetId)
 	{
-		return true;
+		return m_materialAsset.Resolve(GetOwner(), scene);
 	}
 
 	const Actor* owner = GetOwner();
@@ -411,5 +411,5 @@ bool SkinnedMeshRenderer::ResolveReferences(SceneBase& scene)
 		DBG("SkinnedMeshRenderer: Model unavailable. Mesh GUID was retained.");
 	}
 
-	return true;
+	return m_materialAsset.Resolve(GetOwner(), scene);
 }

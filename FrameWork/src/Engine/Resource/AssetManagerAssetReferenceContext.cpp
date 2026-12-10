@@ -35,7 +35,8 @@ bool AssetManagerAssetReferenceContext::Check(
 			expectedType ==
 				AssetType::Mesh ||
 				expectedType == AssetType::Texture ||
-				expectedType == AssetType::AnimationClip;
+				expectedType == AssetType::AnimationClip ||
+				expectedType == AssetType::Material;
 
 		if (m_preserveMissingAssets && canKeepMissingReference)
 		{

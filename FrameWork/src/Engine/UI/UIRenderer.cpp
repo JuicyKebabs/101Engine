@@ -277,7 +277,7 @@ bool UIRenderer::SynchronizeRenderResources()
 		Vector2 centerPivot;
 		centerPivot.x = 0.5f;
 		centerPivot.y = 0.5f;
-		auto description = context->pRenderAssets->MakeMaterial(
+		auto description = context->pRenderAssets->MakeQuadMaterial(
 			screen,
 			material.textureHandle,
 			m_uvScale,

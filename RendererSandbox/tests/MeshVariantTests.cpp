@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 namespace
 {
@@ -344,17 +345,172 @@ void VerifyEditorSelection(
 	}
 }
 
+void VerifyQuadSelection(
+	Renderer& renderer, RenderTargetTextureHandle sceneTarget,
+	const std::filesystem::path& shaders, const std::filesystem::path& editorShaders,
+	const sandbox::SkinningDemo& demo)
+{
+	EditorSelectionPassShaders passes;
+	Check(RegisterEditorSelectionPassShaders(renderer, editorShaders, shaders / "MeshVariants", passes));
+
+	// Three alpha bands: fully transparent, below the mask threshold, and opaque.
+	std::array<std::uint8_t, 8 * 4> texels{};
+	constexpr std::array<std::uint8_t, 8> alpha{0, 0, 0, 4, 4, 255, 255, 255};
+	for (std::size_t index = 0; index < alpha.size(); ++index)
+	{
+		texels[index * 4] = 255;
+		texels[index * 4 + 3] = alpha[index];
+	}
+
+	TextureMipDesc mip;
+	mip.pixels = std::as_bytes(std::span(texels));
+	mip.rowPitch = static_cast<std::uint32_t>(texels.size());
+	TextureDesc textureDesc;
+	textureDesc.width = static_cast<std::uint32_t>(alpha.size());
+	textureDesc.height = 1;
+	textureDesc.format = TextureFormat::RGBA8_UNorm;
+	textureDesc.mips = std::span(&mip, 1);
+	const auto texture = renderer.RegisterTexture(textureDesc);
+	Check(texture.result);
+
+	std::array<MeshVertex, 4> vertices{};
+	for (std::size_t index = 0; index < vertices.size(); ++index)
+	{
+		const bool right = index % 2 != 0;
+		const bool bottom = index >= 2;
+		auto& vertex = vertices[index];
+		vertex.position = Vector3(right ? 0.8f : -0.8f, bottom ? -0.8f : 0.8f, 0.5f);
+		vertex.normal.z = 1.0f;
+		vertex.uv = Vector2(right ? 1.0f : 0.0f, bottom ? 1.0f : 0.0f);
+		vertex.color = Vector4(1, 1, 1, 1);
+	}
+	constexpr std::array<std::uint32_t, 6> indices{0, 1, 2, 1, 3, 2};
+	GeometryDesc geometryDesc;
+	geometryDesc.vertices = vertices;
+	geometryDesc.indices = indices;
+	const auto geometry = renderer.RegisterGeometry(geometryDesc);
+	Check(geometry.result);
+
+	const auto addParameter = [](ShaderMaterialDesc& material, const char* name, const auto& value)
+	{
+		MaterialParameter parameter;
+		parameter.name = name;
+		parameter.value = value;
+		material.parameters.push_back(parameter);
+	};
+
+	ShaderMaterialDesc description;
+	description.shader = demo.shaders.quad;
+	description.renderSettings.blend = BlendMode::Alpha;
+	description.renderSettings.depth = DepthMode::ReadOnly;
+	description.renderSettings.cull = CullMode::None;
+	addParameter(description, "BaseColor", Vector4(1, 1, 1, 1));
+	addParameter(description, "UVTransform", Vector4(0.75f, 1, 0.125f, 0));
+	addParameter(description, "LocalQuadTransform", Vector4(-1, 1, 0.1f, 0));
+	addParameter(description, "BaseTexture", texture.handle);
+	addParameter(description, "AlphaCutoff", 0.0f);
+	const auto material = renderer.RegisterMaterial(description);
+	Check(material.result);
+
+	RenderTargetTextureDesc targetDesc;
+	targetDesc.width = 256;
+	targetDesc.height = 256;
+	targetDesc.format = TextureFormat::R32_UInt;
+	const auto picking = renderer.CreateRenderTargetTexture(targetDesc);
+	Check(picking.result);
+	targetDesc.format = TextureFormat::RGBA8_UNorm;
+	const auto mask = renderer.CreateRenderTargetTexture(targetDesc);
+	Check(mask.result);
+
+	constexpr std::uint32_t actorId = 77;
+	const auto read = [&](RenderTargetTextureHandle output, ViewKind kind)
+	{
+		RenderView view;
+		view.id = 1;
+		view.kind = kind;
+		view.output = sceneTarget;
+		view.drawSettings.passShader = demo.shaders.forward;
+
+		RenderObject quad;
+		quad.geometry = geometry.handle;
+		quad.materialBinding.handle = material.handle;
+		quad.vertexFactoryBinding.handle = demo.shaders.staticMesh;
+		quad.tint = Vector4(1, 1, 1, 0.5f);
+
+		AuxiliaryDraw draw;
+		MaterialParameter selectionId;
+		selectionId.name = "SelectionId";
+		selectionId.value = actorId;
+		draw.passParameters.overrides.push_back(selectionId);
+
+		AuxiliaryPass pickingPass;
+		pickingPass.id = 13;
+		pickingPass.sourceViewId = view.id;
+		pickingPass.passShader = passes.picking;
+		pickingPass.colorOutput = picking.handle;
+		pickingPass.colorLoad = AuxiliaryColorLoad::Clear;
+		pickingPass.useSourceDepth = kind == ViewKind::Scene;
+		if (kind == ViewKind::Overlay)
+		{
+			pickingPass.stage = AuxiliaryStage::AfterOverlay;
+		}
+		pickingPass.draws.push_back(draw);
+
+		AuxiliaryPass maskPass = pickingPass;
+		maskPass.id = 10;
+		maskPass.passShader = passes.mask;
+		maskPass.colorOutput = mask.handle;
+		maskPass.useSourceDepth = false;
+		maskPass.draws.front().passParameters.overrides.clear();
+
+		FrameRenderData frame;
+		frame.views.push_back(view);
+		frame.objects.push_back(quad);
+		frame.auxiliaryPasses.push_back(pickingPass);
+		frame.auxiliaryPasses.push_back(maskPass);
+		const std::size_t expectedDraws = kind == ViewKind::Scene ? 4 : 3;
+		return ReadFrame(renderer, output, std::move(frame), expectedDraws);
+	};
+
+	for (const auto kind : {ViewKind::Scene, ViewKind::Overlay})
+	{
+		const auto ids = read(picking.handle, kind);
+		const auto coverage = read(mask.handle, kind);
+		const auto pixel = [](std::size_t x) { return (128 * 256 + x) * 4; };
+		const auto idAt = [&](std::size_t x)
+		{
+			std::uint32_t id = 0;
+			std::memcpy(&id, ids.data() + pixel(x), sizeof(id));
+			return id;
+		};
+		const auto maskedAt = [&](std::size_t x) { return coverage[pixel(x)] > std::byte{0}; };
+		Check(idAt(65) == actorId && maskedAt(65), "The reflected opaque texels should be pickable and outlined.");
+		Check(idAt(140) == actorId && !maskedAt(140), "Low alpha should be pickable without an outline.");
+		Check(idAt(182) == actorId && !maskedAt(182), "Selection did not use the cropped UV coordinates.");
+		Check(idAt(215) == 0 && !maskedAt(215), "Zero alpha should be excluded by both passes.");
+		Check(idAt(246) == 0 && !maskedAt(246), "Selection extended beyond the transformed quad.");
+	}
+}
+
 }
 
 int wmain(int argc, wchar_t** argv)
 {
 	try
 	{
-		Check(argc == 3, "Pass the absolute runtime and Editor shader directories.");
+		Check(argc == 3, "Pass the shader directory and either the Editor shader directory or --package.");
 		const std::filesystem::path shaders = argv[1];
+		const bool packaged = std::wstring_view(argv[2]) == L"--package";
 		Renderer renderer;
 		RendererConfiguration config;
-		config.shaderVariantBytecode = assets::MakeShaderVariantCompiler({});
+		if (packaged)
+		{
+			config.shaderVariantBytecode = assets::MakePackagedShaderVariantReader(shaders / "PackagedVariants");
+		}
+		else
+		{
+			config.shaderVariantBytecode = assets::MakeShaderVariantCompiler({});
+		}
 		Check(renderer.Initialize(config));
 
 		sandbox::SkinningDemo demo;
@@ -402,8 +558,12 @@ int wmain(int argc, wchar_t** argv)
 			"The original bounds did not exercise the frustum edge.");
 		Check(DrawAtFrustumEdge(renderer, target.handle, demo, true) == 2,
 			"The deformed static mesh was culled at the frustum edge.");
-		VerifyCustomVertexFactory(renderer, target.handle, demo);
-		VerifyEditorSelection(renderer, target.handle, shaders, argv[2], demo);
+		if (!packaged)
+		{
+			VerifyCustomVertexFactory(renderer, target.handle, demo);
+			VerifyEditorSelection(renderer, target.handle, shaders, argv[2], demo);
+			VerifyQuadSelection(renderer, target.handle, shaders, argv[2], demo);
+		}
 		return 0;
 	}
 	catch (const std::exception& error)

@@ -1,4 +1,5 @@
 #include "MaterialAsset.h"
+#include "RendererAssets/AssetFiles.h"
 #include "Engine/Core/GUID/GuidGenerator.h"
 #include "nlohmann/json.hpp"
 
@@ -427,6 +428,33 @@ rendering::Result FileError(const std::filesystem::path& path, const std::string
 	return result;
 }
 
+}
+
+rendering::Result LoadProjectMaterialShader(
+	const std::filesystem::path& assetRoot,
+	const std::filesystem::path& relativePath,
+	const Guid& guid,
+	const std::vector<rendering::ShaderSource>& includes,
+	rendering::MaterialShaderDesc& output)
+{
+	// Load shader source code.
+	std::vector<std::byte> sourceBytes;
+	rendering::Result loaded = rendering::assets::LoadShader(assetRoot, relativePath, sourceBytes);
+
+	if (!loaded.IsSuccess())
+	{
+		return loaded;
+	}
+
+	// Create a MaterialShaderDesc for virtual inclusion of the given material shader source.
+	// The created file is included by the "MaterialImplementation.hlsli" file connecting the PassShader to the material shader.
+	rendering::MaterialShaderDesc description;
+	description.source.logicalPath = "ProjectMaterial-" + guid.ToString() + ".hlsl";
+	description.source.text.assign(reinterpret_cast<const char*>(sourceBytes.data()), sourceBytes.size());
+	description.includes = includes;
+	output = std::move(description);
+
+	return {};
 }
 
 rendering::Result LoadMaterialAsset(const std::filesystem::path& path, MaterialAsset& output)

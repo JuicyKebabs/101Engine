@@ -30,11 +30,12 @@ void AppendIncludes(
 	}
 }
 
-ShaderCompileResult CompileVariantStage(
+template<class StageOperation>
+ShaderCompileResult ProcessVariantStage(
 	const ShaderVariantSources& sources,
 	const PassShaderStageDesc& stage,
 	const wchar_t* profile,
-	const std::filesystem::path& cacheDirectory)
+	const StageOperation& operation)
 {
 	ShaderCompositionDesc composition;
 	composition.pass = stage.source;
@@ -44,7 +45,6 @@ ShaderCompileResult CompileVariantStage(
 	composition.options.targetProfile = profile;
 	composition.options.defines = sources.pass.defines;
 	composition.options.optimize = sources.pass.optimize;
-	composition.options.cacheDirectory = cacheDirectory;
 
 	AppendIncludes(sources.material.includes, composition.includes);
 	AppendIncludes(sources.vertexFactory.includes, composition.includes);
@@ -59,18 +59,20 @@ ShaderCompileResult CompileVariantStage(
 		return failure;
 	}
 
-	return CompileShader(composed.compileDesc);
+	return operation(composed.compileDesc);
 }
 
-Result DescribeCompileFailure(
-	const PassShaderDesc& pass,
+Result DescribeStageFailure(
+	const ShaderVariantSources& sources,
 	const char* stage,
 	const ShaderCompileResult& compiled)
 {
-	std::string message = pass.name.empty() ? "Pass Shader" : pass.name;
+	std::string message = sources.pass.name.empty() ? "Pass Shader" : sources.pass.name;
 	message += " ";
 	message += stage;
-	message += ": " + compiled.result.message;
+	message += " [material: " + sources.material.source.logicalPath.generic_string();
+	message += ", vertex factory: " + sources.vertexFactory.source.logicalPath.generic_string();
+	message += "]: " + compiled.result.message;
 
 	if (!compiled.diagnostics.empty())
 	{
@@ -80,38 +82,82 @@ Result DescribeCompileFailure(
 	return {false, std::move(message)};
 }
 
+template<class StageOperation>
+ShaderVariantBytecode ProcessVariant(
+	const ShaderVariantSources& sources,
+	const StageOperation& operation)
+{
+	ShaderVariantBytecode output;
+	auto vertex = ProcessVariantStage(sources, sources.pass.vertex, L"vs_6_0", operation);
+
+	if (!vertex.result.IsSuccess())
+	{
+		output.result = DescribeStageFailure(sources, "VS", vertex);
+		return output;
+	}
+
+	if (sources.pass.pixel)
+	{
+		auto pixel = ProcessVariantStage(sources, sources.pass.pixel.value(), L"ps_6_0", operation);
+
+		if (!pixel.result.IsSuccess())
+		{
+			output.result = DescribeStageFailure(sources, "PS", pixel);
+			return output;
+		}
+
+		output.pixel = std::move(pixel.bytecode);
+	}
+
+	output.vertex = std::move(vertex.bytecode);
+	return output;
+}
+
 }	// namespace
 
 ShaderVariantBytecodeProvider MakeShaderVariantCompiler(std::filesystem::path cacheDirectory)
 {
 	return
-		[cacheDirectory = std::move(cacheDirectory)](const ShaderVariantSources& sources)
+		[cacheDirectory = std::move(cacheDirectory)]
+		(const ShaderVariantSources& sources)
 		{
-			ShaderVariantBytecode output;
-
-			auto vertex = CompileVariantStage(sources, sources.pass.vertex, L"vs_6_0", cacheDirectory);
-
-			if (!vertex.result.IsSuccess())
-			{
-				output.result = DescribeCompileFailure(sources.pass, "VS", vertex);
-				return output;
-			}
-
-			if (sources.pass.pixel)
-			{
-				auto pixel = CompileVariantStage(sources, sources.pass.pixel.value(), L"ps_6_0", cacheDirectory);
-				
-				if (!pixel.result.IsSuccess())
-				{
-					output.result = DescribeCompileFailure(sources.pass, "PS", pixel);
-				}
-
-				output.pixel = std::move(pixel.bytecode);
-			}
-
-			output.vertex = std::move(vertex.bytecode);
-			return output;
+			return
+				ProcessVariant(
+					sources,
+					[&](ShaderCompileDesc desc)
+					{
+						desc.options.cacheDirectory = cacheDirectory;
+						return CompileShader(desc);
+					});
 		};
+}
+
+ShaderVariantBytecodeProvider MakePackagedShaderVariantReader(std::filesystem::path directory)
+{
+	return
+		[directory = std::move(directory)]
+		(const ShaderVariantSources& sources)
+		{
+			return
+				ProcessVariant(
+					sources,
+					[&](const ShaderCompileDesc& desc)
+					{
+						return ReadPackagedShaderStage(desc, directory);
+					});
+		};
+}
+
+Result BakeShaderVariant(
+	const ShaderVariantSources& sources,
+	const std::filesystem::path& directory)
+{
+	return ProcessVariant(
+		sources,
+		[&](const ShaderCompileDesc& desc)
+		{
+			return BakePackagedShaderStage(desc, directory);
+		}).result;
 }
 
 }

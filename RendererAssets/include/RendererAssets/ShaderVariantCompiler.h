@@ -6,6 +6,12 @@ namespace rendering::assets
 {
 
 [[nodiscard]]
-ShaderVariantBytecodeProvider MakeShaderVariantCompiler(const std::filesystem::path cacheDirectory);
+ShaderVariantBytecodeProvider MakeShaderVariantCompiler(std::filesystem::path cacheDirectory);
+
+ShaderVariantBytecodeProvider MakePackagedShaderVariantReader(std::filesystem::path directory);
+
+Result BakeShaderVariant(
+	const ShaderVariantSources & sources,
+	const std::filesystem::path& directory);
 
 }

@@ -43,13 +43,26 @@ public:
 	bool HasAnimationPose() const { return m_hasAnimationPose; }
 
 	AssetReference<MeshAsset> GetMeshAssetReference() const;
-
 	bool TrySetMeshAssetReference(const AssetReference<MeshAsset>& value);
 	bool ResolveReferences(SceneBase& scene) override;
+
+	AssetReference<MaterialAsset> GetMaterialAssetReference() const { return m_materialAsset.Get(); }
+
+	bool TrySetMaterialAssetReference(const AssetReference<MaterialAsset>& value)
+	{
+		return m_materialAsset.TrySet(GetOwner(), value);
+	}
+	rendering::MaterialHandle GetDrawMaterial(const SceneBase& scene) const
+	{
+		return m_materialAsset.ForDraw(scene);
+	}
 
 private:
 	Guid m_meshAssetId;
 	std::optional<Guid> m_pendingMeshAssetId;
+
+	MeshMaterialReference m_materialAsset;
+
 	bool m_hasAnimationPose = false;
 
 	// Same order as the Scene-retained model placements.

@@ -61,6 +61,7 @@ std::unique_ptr<TypeMetadata> PersistentComponentMetadata::MeshRenderer(std::str
 	TypeMetadataBuilder<::MeshRenderer> builder(std::move(stableTypeName));
 	AddRendererProperties(builder);
 	builder.Property("meshAssetId", &::MeshRenderer::GetMeshAssetReference, &::MeshRenderer::TrySetMeshAssetReference);
+	builder.Property("materialAssetId", &::MeshRenderer::GetMaterialAssetReference, &::MeshRenderer::TrySetMaterialAssetReference).Optional();
 	builder.Property("castShadow", &::MeshRenderer::GetCastShadow, &::MeshRenderer::SetCastShadow).Optional();
 	return PersistentMetadata::Finish(builder);
 }
@@ -70,6 +71,7 @@ std::unique_ptr<TypeMetadata> PersistentComponentMetadata::SkinnedMeshRenderer(s
 	TypeMetadataBuilder<::SkinnedMeshRenderer> builder(std::move(stableTypeName));
 	AddRendererProperties(builder);
 	builder.Property("meshAssetId", &::SkinnedMeshRenderer::GetMeshAssetReference, &::SkinnedMeshRenderer::TrySetMeshAssetReference);
+	builder.Property("materialAssetId", &::SkinnedMeshRenderer::GetMaterialAssetReference, &::SkinnedMeshRenderer::TrySetMaterialAssetReference).Optional();
 	builder.Property("castShadow", &::SkinnedMeshRenderer::GetCastShadow, &::SkinnedMeshRenderer::SetCastShadow).Optional();
 	return PersistentMetadata::Finish(builder);
 }

@@ -64,7 +64,7 @@ namespace
 		Guid guid;
 		std::string path;
 		SceneAssetWorkflowError error;
-		Check(SceneAssetWorkflow::Create("Main.scene", *scene, assets, guid, path, &error),
+		Check(SceneAssetWorkflow::Create("scenes", "Main.scene", *scene, assets, guid, path, &error),
 			"Named Scene creation publishes a catalog asset");
 		const AssetEntry* entry = assets.GetAssetEntry(guid);
 		Check(entry && entry->type == AssetType::Scene,

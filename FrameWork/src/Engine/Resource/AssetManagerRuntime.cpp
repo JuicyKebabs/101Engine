@@ -631,22 +631,19 @@ rendering::ResourceRegistrationResult<rendering::MaterialShaderHandle> AssetMana
 		return registration;
 	}
 
-	// Load the shader source code from the asset file to byte array.
-	std::vector<std::byte> sourceBytes;
-	const auto root = std::filesystem::path(m_assetRoot);
-	const auto relativePath = std::filesystem::u8path(entry.relativePath);
-	const auto loaded = rendering::assets::LoadShader(root, relativePath, sourceBytes);
+	rendering::MaterialShaderDesc description;
+	const auto loaded = LoadProjectMaterialShader(
+		std::filesystem::absolute(m_assetRoot),
+		std::filesystem::u8path(entry.relativePath),
+		entry.guid,
+		m_renderAssets->MeshShaders().materialIncludes,
+		description);
 
 	if (!loaded.IsSuccess())
 	{
 		registration.result = MaterialAssetFailure("AssetManager: Failed to load material shader: " + loaded.message);
 		return registration;
 	}
-
-	rendering::MaterialShaderDesc description;
-	description.source.logicalPath = "ProjectMaterial-" + entry.guid.ToString() + ".hlsl";
-	description.source.text.assign(reinterpret_cast<const char*>(sourceBytes.data()), sourceBytes.size());
-	description.includes = m_renderAssets->MeshShaders().materialIncludes;
 
 	// Allocate the cache slot before registering a definition owned by Renderer.
 	const auto slot = m_loadedMaterialShaders.try_emplace(entry.guid).first;
