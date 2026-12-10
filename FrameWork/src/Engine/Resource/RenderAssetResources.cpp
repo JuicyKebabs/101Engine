@@ -207,6 +207,7 @@ rendering::ShaderMaterialDesc RenderAssetResources::MakeMeshMaterial(
 	description.shader = m_meshShaders.lit;
 	description.renderSettings.cull = rendering::CullMode::None;
 	description.renderSettings.depth = screen ? rendering::DepthMode::Disabled : rendering::DepthMode::ReadWrite;
+	description.parameters = MakeTexturedParameters(texture, Vector2::One(), Vector2::Zero(), pivot, false, false);
 
 	return description;
 }
@@ -230,6 +231,8 @@ rendering::ShaderMaterialDesc RenderAssetResources::MakeQuadMaterial(
 	{
 		description.renderSettings.depth = rendering::DepthMode::Disabled;
 	}
+
+	description.parameters = MakeTexturedParameters(texture, uvScale, uvOffset, pivot, flipX, flipY);
 
 	return description;
 }

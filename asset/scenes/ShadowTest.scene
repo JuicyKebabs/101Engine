@@ -233,6 +233,7 @@
                             1.0,
                             1.0
                         ],
+                        "materialAssetId": null,
                         "meshAssetId": "{B2C1C7D2-A905-4951-92EE-9D85CE3FA93C}",
                         "name": "",
                         "sortOrderInCanvas": 0,
