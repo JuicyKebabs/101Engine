@@ -2,7 +2,7 @@
 Texture2D<float> RendererShadowMap : register(t15);
 SamplerComparisonState RendererShadowSampler : register(s2);
 
-float4 EvaluateDirectionalShadow(float3 worldPosition)
+float EvaluateDirectionalShadow(float3 worldPosition)
 {
     if (shadowInformation.x < 0.5)
     {
@@ -27,9 +27,9 @@ float4 EvaluateDirectionalShadow(float3 worldPosition)
         projected.z - shadowInformation.y);
 }
 
-float3 EvaluateLighting(float3 baseColor, PixelInput input)
+float3 EvaluateLighting(float3 baseColor, SurfaceInput input)
 {
-    float3 normal = normalize(input.normal);
+    float3 normal = normalize(input.worldNormal);
     float lambert = saturate(dot(normal, normalize(-lightDirection.xyz)));
     float shadow = EvaluateDirectionalShadow(input.worldPosition);
     return baseColor * (ambient.rgb + lightColor.rgb * lambert * shadow);
