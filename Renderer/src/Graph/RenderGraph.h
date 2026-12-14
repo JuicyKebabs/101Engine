@@ -26,6 +26,7 @@ struct CompiledPass
 	std::vector<PassTextureUse> uses;
 	std::vector<ColorAttachment> colors;
 	std::optional<DepthAttachment> depth;
+	std::vector<GraphTextureHandle> sequentialDepth;
 	std::vector<PlannedTransition> transitions;
 };
 

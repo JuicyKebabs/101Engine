@@ -2,6 +2,7 @@
 #include "GraphTextureBinding.h"
 #include "DrawCommand.h"
 #include "Backend/CommandContext.h"
+#include "Backend/DepthTexture.h"
 
 #include <algorithm>
 
@@ -71,6 +72,43 @@ Result RenderPassContext::GetTextureInfo(GraphTextureHandle texture, TextureUse 
 	return {};
 }
 
+Result RenderPassContext::SelectDepthSlice(GraphTextureHandle texture, std::uint32_t slice)
+{
+	if (!m_status.IsSuccess())
+	{
+		return m_status;
+	}
+
+	const auto& outputs = m_pass.sequentialDepth;
+	if (!m_commands || std::find(outputs.begin(), outputs.end(), texture) == outputs.end())
+	{
+		return Reject("SelectDepthSlice: texture is not a sequential depth output.");
+	}
+
+	const auto* description = m_graph.FindTexture(texture);
+	if (slice >= description->arraySize)
+	{
+		return Reject("SelectDepthSlice: slice is out of range.");
+	}
+
+	const auto binding = std::find_if(m_bindings.begin(), m_bindings.end(),
+		[texture](const GraphTextureBinding& entry) { return entry.handle == texture; });
+	if (binding == m_bindings.end())
+	{
+		return Reject("SelectDepthSlice: texture binding is unavailable.");
+	}
+
+	const auto* depth = std::get_if<backend::DepthTexture*>(&binding->owner);
+	if (!depth || !*depth)
+	{
+		return Reject("SelectDepthSlice: depth owner is unavailable.");
+	}
+
+	m_status = m_commands->SetRasterOutput({}, description->width, description->height, (*depth)->Dsv(slice));
+	m_depthSelected = m_status.IsSuccess();
+	return m_status;
+}
+
 Result RenderPassContext::RecordDrawCommands(std::span<const rendering::DrawCommand> commands)
 {
 	if (!m_status.IsSuccess())
@@ -81,6 +119,11 @@ Result RenderPassContext::RecordDrawCommands(std::span<const rendering::DrawComm
 	if (!m_commands)
 	{
 		return Reject("RecordDrawCommands: Context has no Draw recorder");
+	}
+
+	if (!commands.empty() && !m_pass.sequentialDepth.empty() && !m_depthSelected)
+	{
+		return Reject("RecordDrawCommands: select a depth slice before recording a draw.");
 	}
 
 	for (const auto& command : commands)

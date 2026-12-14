@@ -21,6 +21,18 @@ namespace rendering::detail
 // Reserved register for material constants and pass draw constants.
 inline constexpr std::uint32_t kMaterialConstantRegister = 5;
 inline constexpr std::uint32_t kPassDrawConstantRegister = 6;
+inline constexpr std::uint32_t kRendererRegisterSpace = 1;
+inline constexpr std::uint32_t kLightInformationRegister = 5;
+inline constexpr std::uint32_t kSpotLightsRegister = 0;
+inline constexpr std::uint32_t kSpotShadowsRegister = 1;
+inline constexpr std::uint32_t kSpotShadowMapsRegister = 2;
+inline constexpr std::uint32_t kShadowMapRegister = 3;
+inline constexpr std::uint32_t kShadowSamplerRegister = 0;
+
+inline bool IsSampledTexture(ShaderResourceKind kind) noexcept
+{
+	return kind == ShaderResourceKind::Texture2D || kind == ShaderResourceKind::Texture2DArray;
+}
 
 // Stores the compiled shader bytecode and metadata for a shader resource.
 struct ShaderContent

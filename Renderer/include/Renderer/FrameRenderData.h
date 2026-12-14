@@ -190,6 +190,13 @@ struct AuxiliaryPass
 	PassShaderHandle passShader;	// Shader for the auxiliary pass.
 };
 
+// One set of world-space lights shared by the Scene Views of a submission.
+struct LightData
+{
+	std::optional<DirectionalLight> directionalLight;
+	std::vector<SpotLight> spotLights;
+};
+
 // Submit owns these values. Resource contents are selected during Render.
 // One calling thread; public API mutation/reentry during Render is prohibited.
 // The Renderer accepts this value only after validation and then consumes it in one Render.
@@ -200,7 +207,7 @@ struct FrameRenderData
 	std::vector<RenderObject> objects;
 	std::vector<RenderView> views;
 	std::vector<AuxiliaryPass> auxiliaryPasses;
-	std::optional<DirectionalLight> directionalLight;
+	LightData lights;
 	float time = 0;
 
 	PassShaderHandle shadowPassShader;	// Temporal shader before installing a user-specified rnedering pass.

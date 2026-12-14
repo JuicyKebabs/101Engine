@@ -4,6 +4,7 @@
 #include "Engine/Actor/Actor.h"
 #include "Engine/Component/MeshRenderer.h"
 #include "Engine/Component/SkinnedMeshRenderer.h"
+#include "Engine/Component/SpotLightComponent.h"
 #include "Engine/Component/Transform.h"
 #include "Engine/Component/SpriteRenderer.h"
 #include "Engine/UI/UIRenderer.h"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace
 {
@@ -43,8 +45,24 @@ struct SubmissionSource
 	std::vector<std::uint32_t> orderPath;	// The order path for rendering.
 };
 
-Vector4 LocalQuadTransform(const ComponentMaterialState& material)
+std::optional<Vector4> LocalQuadTransform(
+	const ComponentMaterialState& material,
+	const std::vector<rendering::MaterialParameter>& overrides)
 {
+	const auto parameterOverride = std::ranges::find(
+		overrides, "LocalQuadTransform", &rendering::MaterialParameter::name);
+
+	if (parameterOverride != overrides.end())
+	{
+		if (const auto* value = std::get_if<Vector4>(&parameterOverride->value))
+		{
+			return *value;
+		}
+
+		// Leave the bounds unset so the Renderer can diagnose the override.
+		return std::nullopt;
+	}
+
 	for (const auto& parameter : material.description.parameters)
 	{
 		if (parameter.name == "LocalQuadTransform")
@@ -114,6 +132,11 @@ void SetWorldBounds(
 		return;
 	}
 
+	if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z))
+	{
+		return;
+	}
+
 	object.bounds = bounds;
 	object.boundsGeometryRevision = revision;
 }
@@ -124,10 +147,12 @@ void RenderSystem::Register(MeshRenderer* value) { RegisterOnce(m_meshRenderers,
 void RenderSystem::Register(SkinnedMeshRenderer* value) { RegisterOnce(m_skinnedMeshRenderers, value); }
 void RenderSystem::Register(SpriteRenderer* value) { RegisterOnce(m_spriteRenderers, value); }
 void RenderSystem::Register(UIRenderer* value) { RegisterOnce(m_uiRenderers, value); }
+void RenderSystem::Register(SpotLightComponent* light) { RegisterOnce(m_spotLights, light); }
 void RenderSystem::Unregister(MeshRenderer* value) { UnregisterValue(m_meshRenderers, value); }
 void RenderSystem::Unregister(SkinnedMeshRenderer* value) { UnregisterValue(m_skinnedMeshRenderers, value); }
 void RenderSystem::Unregister(SpriteRenderer* value) { UnregisterValue(m_spriteRenderers, value); }
 void RenderSystem::Unregister(UIRenderer* value) { UnregisterValue(m_uiRenderers, value); }
+void RenderSystem::Unregister(SpotLightComponent* light) { UnregisterValue(m_spotLights, light); }
 
 void RenderSystem::PrepareRegistrationCapacity(std::size_t additionalComponents)
 {
@@ -136,6 +161,7 @@ void RenderSystem::PrepareRegistrationCapacity(std::size_t additionalComponents)
 	m_meshRenderers.reserve(m_meshRenderers.size() + additionalComponents);
 	m_spriteRenderers.reserve(m_spriteRenderers.size() + additionalComponents);
 	m_uiRenderers.reserve(m_uiRenderers.size() + additionalComponents);
+	PrepareSpotLightRegistrationCapacity(additionalComponents);
 }
 
 void RenderSystem::PrepareRegistrationCapacity(const RendererComponent& renderer, std::size_t additionalRenderers)
@@ -163,6 +189,11 @@ void RenderSystem::PrepareRegistrationCapacity(const RendererComponent& renderer
 	}
 }
 
+void RenderSystem::PrepareSpotLightRegistrationCapacity(std::size_t additionalLights)
+{
+	m_spotLights.reserve(m_spotLights.size() + additionalLights);
+}
+
 void RenderSystem::FlushRegisters()
 {
 	const auto flush = [](const auto& renderers)
@@ -187,6 +218,61 @@ void RenderSystem::FlushRegisters()
 	flush(m_meshRenderers);
 	flush(m_spriteRenderers);
 	flush(m_uiRenderers);
+}
+
+rendering::LightData RenderSystem::CollectLights(const DirectionalLight& directionalLight) const
+{
+	rendering::LightData lights;
+
+	if (directionalLight.enabled)
+	{
+		rendering::DirectionalLight input;
+		input.lightDirection[0] = directionalLight.direction.x;
+		input.lightDirection[1] = directionalLight.direction.y;
+		input.lightDirection[2] = directionalLight.direction.z;
+
+		input.lightColor[0] = directionalLight.color.x * directionalLight.intensity;
+		input.lightColor[1] = directionalLight.color.y * directionalLight.intensity;
+		input.lightColor[2] = directionalLight.color.z * directionalLight.intensity;
+
+		input.ambient[0] = directionalLight.ambient;
+		input.ambient[1] = directionalLight.ambient;
+		input.ambient[2] = directionalLight.ambient;
+		lights.directionalLight = input;
+	}
+
+	lights.spotLights.reserve(m_spotLights.size());
+
+	for (const SpotLightComponent* light : m_spotLights)
+	{
+		const Actor* actor = light->GetOwner();
+		if (light->IsDestroyed() || !IsActorHierarchyActive(actor))
+		{
+			continue;
+		}
+
+		const Transform* transform = actor->GetComponentByClass<Transform>();
+		if (!transform)
+		{
+			continue;
+		}
+
+		const Quaternion worldRotation = transform->GetWorldRotationQuat();
+		rendering::SpotLight input;
+		input.position = transform->GetWorldPosition();
+		input.direction = worldRotation.RotateVector3(Vector3::Forward()).Normalized();
+		input.color = light->GetColor();
+		input.intensity = light->GetIntensity();
+		input.range = light->GetRange();
+		input.innerConeAngleDegrees = light->GetInnerConeAngle();
+		input.outerConeAngleDegrees = light->GetOuterConeAngle();
+		input.castShadows = light->GetCastShadow();
+		input.shadowNearPlane = light->GetShadowNearPlane();
+		input.shadowBias = light->GetShadowBias();
+		lights.spotLights.push_back(input);
+	}
+
+	return lights;
 }
 
 rendering::Result RenderSystem::AppendFrame(
@@ -357,24 +443,8 @@ rendering::Result RenderSystem::AppendFrame(
 
 		frame.views.push_back(sceneView);
 
-		// Set the directional light for the scene view if it is enabled.
-		if (light.enabled)
-		{
-			rendering::DirectionalLight input;
-			input.lightDirection[0] = light.direction.x;
-			input.lightDirection[1] = light.direction.y;
-			input.lightDirection[2] = light.direction.z;
-
-			input.lightColor[0] = light.color.x * light.intensity;
-			input.lightColor[1] = light.color.y * light.intensity;
-			input.lightColor[2] = light.color.z * light.intensity;
-
-			input.ambient[0] = light.ambient;
-			input.ambient[1] = light.ambient;
-			input.ambient[2] = light.ambient;
-
-			frame.directionalLight = input;
-		}
+		// Each submission shares one lighting snapshot across its Scene Views.
+		frame.lights = CollectLights(light);
 	}
 
 	rendering::RenderView overlay;
@@ -422,6 +492,7 @@ rendering::Result RenderSystem::AppendFrame(
 	{
 		// Set the view where the object will be rendered.
 		object.targetViews.push_back(source.screen ? overlayViewId : sceneViewId);
+		object.materialBinding.overrides = source.component->GetMaterialParameterOverrides();
 
 		ExtractedObjectRecord record;
 		record.objectIndex = frame.objects.size();
@@ -589,18 +660,22 @@ rendering::Result RenderSystem::AppendFrame(
 
 				if (queried.IsSuccess() && snapshot.hasBounds)
 				{
-					const Vector4 local = LocalQuadTransform(material);
-					Vector3 center = snapshot.boundsCenter;
-					center.x = center.x * local.x + local.z;
-					center.y = center.y * local.y + local.w;
-					const float localStretch = (std::max)({ std::abs(local.x), std::abs(local.y), 1.0f });
-					
-					SetWorldBounds(
-						object,
-						center,
-						snapshot.boundsRadius * localStretch,
-						snapshot.revision,
-						world);
+					const auto local = LocalQuadTransform(material, source.component->GetMaterialParameterOverrides());
+
+					if (local)
+					{
+						Vector3 center = snapshot.boundsCenter;
+						center.x = center.x * local->x + local->z;
+						center.y = center.y * local->y + local->w;
+						const float localStretch = (std::max)({ std::abs(local->x), std::abs(local->y), 1.0f });
+
+						SetWorldBounds(
+							object,
+							center,
+							snapshot.boundsRadius * localStretch,
+							snapshot.revision,
+							world);
+					}
 				}
 			}
 

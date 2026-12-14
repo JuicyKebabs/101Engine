@@ -91,6 +91,55 @@
             "tag": "MainCamera"
         },
         {
+            "actorId": "{7F9AC1EA-9034-41AE-80DE-4864A686C316}",
+            "components": [
+                {
+                    "data": {
+                        "name": "",
+                        "position": [
+                            0.9600507020950317,
+                            8.10767936706543,
+                            -5.515808582305908
+                        ],
+                        "rotation": [
+                            0.1441686898469925,
+                            -0.019524384289979935,
+                            -0.17013661563396454,
+                            0.9746218919754028
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ]
+                    },
+                    "type": "Transform"
+                },
+                {
+                    "data": {
+                        "castShadow": true,
+                        "color": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "innerConeAngle": 15.0,
+                        "intensity": 5.0,
+                        "name": "",
+                        "outerConeAngle": 27.75,
+                        "range": 100.0,
+                        "shadowBias": 0.0005000000237487257,
+                        "shadowNearPlane": 0.10000000149011612
+                    },
+                    "type": "SpotLightComponent"
+                }
+            ],
+            "is_active": true,
+            "name": "SpotLight",
+            "parentId": null,
+            "tag": "None"
+        },
+        {
             "actorId": "{B0A5D0E4-9746-44DA-96A2-BD0857A89507}",
             "components": [
                 {
@@ -124,6 +173,7 @@
                             1.0,
                             1.0
                         ],
+                        "materialAssetId": "{AD0D79AA-4D4A-4CB3-AEBD-B6908B68A652}",
                         "meshAssetId": "{B0A4AC1C-322D-4D44-91C4-A6773BFBC157}",
                         "name": "",
                         "sortOrderInCanvas": 0,
@@ -171,6 +221,7 @@
                             1.0,
                             1.0
                         ],
+                        "materialAssetId": null,
                         "meshAssetId": "{B2C1C7D2-A905-4951-92EE-9D85CE3FA93C}",
                         "name": "",
                         "sortOrderInCanvas": 0,

@@ -75,6 +75,7 @@ struct NumericEditorMetadata
 	std::optional<double> maximum;
 	NumericUnit storageUnit = NumericUnit::None;
 	NumericUnit displayUnit = NumericUnit::None;
+	std::string format;
 };
 
 enum class InspectorPresentation { Default, Color };

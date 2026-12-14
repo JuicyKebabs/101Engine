@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "shader": "{79121594-F3CD-4CF9-8F62-E720436A5448}",
+  "renderSettings": {
+    "blend": "Opaque",
+    "depth": "ReadWrite",
+    "cull": "Back",
+    "fill": "Solid"
+  },
+  "parameters": [
+    {
+      "name": "BaseColor",
+      "type": "Float4",
+      "default": [1.0, 1.0, 1.0, 1.0]
+    },
+    {
+      "name": "Metallic",
+      "type": "Float",
+      "default": 0.1
+    },
+    {
+      "name": "Roughness",
+      "type": "Float",
+      "default": 0.2
+    }
+  ]
+}

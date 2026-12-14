@@ -1,3 +1,4 @@
+#define MATERIAL_ALPHA_ONLY 1
 #include "MaterialImplementation.hlsli"
 #include "MeshPassVertex.hlsli"
 #include "EditorSelectionId.hlsli"

@@ -131,7 +131,7 @@ foreach(shader IN ITEMS FallbackVS FallbackPS)
     set(output "${RENDERER_GENERATED_DIRECTORY}/${shader}.cso")
     set(header "${RENDERER_GENERATED_DIRECTORY}/Builtin${shader}.h")
     renderer_compile_shader("${output}" "${source}" "${profile}" main 2018
-        HEADER "${header}" SYMBOL "Builtin${shader}")
+        HEADER "${header}" SYMBOL "Builtin${shader}" DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/Common.hlsli")
     list(APPEND RENDERER_BUILTIN_SHADER_OUTPUTS "${output}" "${header}")
 endforeach()
 

@@ -2,6 +2,7 @@
 #include "Engine/ActorImprint/ActorImprintSystem.h"
 #include "Engine/Resource/AssetManager.h"
 #include "Engine/Core/Debug/Debug.h"
+#include "Engine/Component/SpotLightComponent.h"
 #include "Engine/Component/TransformConversion.h"
 #include "Engine/UI/UIRenderer.h"
 
@@ -1285,11 +1286,17 @@ void SceneBase::PrepareComponentPublication(const std::vector<Actor*>& actors)
 	}
 }
 
-void SceneBase::PrepareRendererAttachment(
+void SceneBase::PrepareRenderingComponentAttachment(
 	const Actor& actor,
 	const Component& component,
 	std::size_t upperBound)
 {
+	if (dynamic_cast<const SpotLightComponent*>(&component))
+	{
+		m_pRenderSystem->PrepareSpotLightRegistrationCapacity(upperBound);
+		return;
+	}
+
 	const auto* renderer = dynamic_cast<const RendererComponent*>(&component);
 
 	if (!renderer)

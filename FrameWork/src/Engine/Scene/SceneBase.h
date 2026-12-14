@@ -344,7 +344,7 @@ private:
 
 	void PrepareComponentPublication(const std::vector<Actor*>& actors);
 
-	void PrepareRendererAttachment(
+	void PrepareRenderingComponentAttachment(
 		const Actor& actor,
 		const Component& component,
 		std::size_t upperBound);

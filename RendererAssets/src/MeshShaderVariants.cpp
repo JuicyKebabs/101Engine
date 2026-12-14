@@ -53,7 +53,8 @@ Result LoadMeshShaderDefinitions(
 	candidate.materialIncludes = {
 		getSource("Common.hlsli"),
 		getSource("MeshMaterialInterface.hlsli"),
-		getSource("BuiltinMeshSurface.hlsli")};
+		getSource("BuiltinMeshSurface.hlsli"),
+		getSource("MeshLighting.hlsli")};
 
 	const auto makeMaterial =
 		[&](const char* name, const char* include = nullptr)
@@ -100,10 +101,6 @@ Result LoadMeshShaderDefinitions(
 				description.blend = BlendMode::Opaque;
 				description.depth = DepthMode::ReadWrite;
 				description.cull = CullMode::None;
-			}
-			else
-			{
-				description.includes.push_back(getSource("MeshLighting.hlsli"));
 			}
 
 			return description;

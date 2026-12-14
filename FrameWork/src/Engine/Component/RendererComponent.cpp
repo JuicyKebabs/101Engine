@@ -1,5 +1,6 @@
 #include <cmath>
 #include <algorithm>
+#include <utility>
 #include "RendererComponent.h"
 #include "Engine/Actor/Actor.h"
 #include "Engine/Component/Transform.h"
@@ -35,6 +36,23 @@ std::vector<uint32_t> RendererComponent::BuildCanvasSortPath() const
 	sortPath.push_back(m_sortOrderInCanvas);
 
 	return sortPath;
+}
+
+void RendererComponent::SetMaterialParameter(std::string_view name, rendering::MaterialValue value)
+{
+	const auto existing = std::ranges::find(
+		m_materialParameterOverrides, name, &rendering::MaterialParameter::name);
+
+	if (existing != m_materialParameterOverrides.end())
+	{
+		existing->value = std::move(value);
+		return;
+	}
+
+	rendering::MaterialParameter parameter;
+	parameter.name = name;
+	parameter.value = std::move(value);
+	m_materialParameterOverrides.push_back(std::move(parameter));
 }
 
 bool RendererComponent::IsVisible() const

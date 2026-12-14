@@ -85,6 +85,7 @@ public:
 	[[nodiscard]] bool HasPendingFrameResources() const noexcept { return m_frameActive; }
 
 	Result AllocateConstants(std::span<const std::byte> data, ConstantAllocation& output);
+	Result AllocateFrameStructuredSrv(std::span<const std::byte> data, UINT stride, D3D12_GPU_DESCRIPTOR_HANDLE& output);
 	Result CopyFrameDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_GPU_DESCRIPTOR_HANDLE& output);
 
 	[[nodiscard]] ID3D12DescriptorHeap* GetFrameDescriptorHeap() const noexcept { return m_frameResources.GetDescriptorHeap(); }

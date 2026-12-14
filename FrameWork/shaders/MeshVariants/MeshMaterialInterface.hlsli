@@ -11,10 +11,13 @@ struct MaterialVertex
     float4 color;
 };
 
+// EvaluateSurface returns shaded RGB and alpha. With MATERIAL_ALPHA_ONLY, only alpha is needed.
 struct SurfaceInput
 {
     float2 uv;
     float4 color;
+    float3 worldPosition;
+    float3 worldNormal;
 };
 
 PixelInput ProjectMaterialVertex(MaterialVertex vertex)
@@ -35,6 +38,8 @@ SurfaceInput GetSurfaceInput(PixelInput pixel)
     SurfaceInput input;
     input.uv = pixel.uv;
     input.color = pixel.color;
+    input.worldPosition = pixel.worldPosition;
+    input.worldNormal = pixel.normal;
     
     return input;
 }

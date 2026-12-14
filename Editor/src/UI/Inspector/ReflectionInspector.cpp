@@ -108,7 +108,8 @@ namespace
 			&displayValue,
 			numeric.dragSpeed,
 			minimum,
-			maximum);
+			maximum,
+			numeric.format.empty() ? nullptr : numeric.format.c_str());
 
 		if (!changed)
 		{
@@ -224,6 +225,24 @@ namespace
 			break;
 
 		case PropertyEditorKind::Color:
+			if (Vector3* value = std::get_if<Vector3>(&result.value))
+			{
+				Vector3 displayColor;
+				displayColor.x = EngineRendering::LinearToSrgb(value->x);
+				displayColor.y = EngineRendering::LinearToSrgb(value->y);
+				displayColor.z = EngineRendering::LinearToSrgb(value->z);
+				result.changed = ImGui::ColorEdit3(label, &displayColor.x);
+
+				if (result.changed)
+				{
+					value->x = EngineRendering::SrgbToLinear(displayColor.x);
+					value->y = EngineRendering::SrgbToLinear(displayColor.y);
+					value->z = EngineRendering::SrgbToLinear(displayColor.z);
+				}
+
+				break;
+			}
+
 			DrawValue<Vector4>(
 				result.value,
 				result.changed,
@@ -419,12 +438,12 @@ std::vector<PropertyInspectorRow> ReflectionInspector::BuildRows(
 			continue;
 		}
 
-		const bool useColorEditor =
-			property.GetLogicalType() == PropertyLogicalType::Vector4 &&
-			inspector->presentation == InspectorPresentation::Color;
+		const auto logicalType = property.GetLogicalType();
+		const bool isColorVector = logicalType == PropertyLogicalType::Vector3 || logicalType == PropertyLogicalType::Vector4;
+		const bool useColorEditor = isColorVector && inspector->presentation == InspectorPresentation::Color;
 		const PropertyEditorKind editor = useColorEditor
 			? PropertyEditorKind::Color
-			: GetEditorKind(property.GetLogicalType());
+			: GetEditorKind(logicalType);
 		const bool supported = editor != PropertyEditorKind::Unsupported;
 		const bool editablePolicy = policy == ReflectionInspectorPolicy::Editable;
 		rows.push_back({&property, editor, editablePolicy && supported && !inspector->readOnly});

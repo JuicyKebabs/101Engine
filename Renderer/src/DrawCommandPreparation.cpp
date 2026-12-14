@@ -109,7 +109,7 @@ Result DrawResources::PrepareConstantBindings(
 	const RenderObject& object,
 	const DrawInputs& inputs,
 	FrameDrawContext& drawContext,
-	std::array<backend::ConstantAllocation, 4>& commonAllocations,
+	std::array<backend::ConstantAllocation, kLightInformationRegister + 1>& commonAllocations,
 	DrawCommand& command)
 {
 	ViewConstants viewConstants;
@@ -154,11 +154,27 @@ Result DrawResources::PrepareConstantBindings(
 		objectConstants.tint = neutralTint;
 	}
 
-	DirectionalLight lightConstants;
+	DirectionalLight light;
+	light.lightColor = {};
 
-	if (frame.directionalLight.has_value())
+	if (frame.lights.directionalLight.has_value())
 	{
-		lightConstants = *frame.directionalLight;
+		light = *frame.lights.directionalLight;
+	}
+
+	DirectionalLightConstants lightConstants;
+	lightConstants.direction = light.lightDirection;
+	lightConstants.color = light.lightColor;
+
+	LightInformationConstants lightInformation;
+	lightInformation.ambient = light.ambient;
+	if (pass.view->kind == ViewKind::Scene && !pass.shadowPass)
+	{
+		lightInformation.spotLightCount = static_cast<std::uint32_t>(frame.lights.spotLights.size());
+		if (pass.shadow.spotTexture)
+		{
+			lightInformation.spotShadowCount = static_cast<std::uint32_t>(drawContext.SpotShadowViews().size());
+		}
 	}
 
 	std::array<float, 4> frameConstants{};
@@ -184,26 +200,34 @@ Result DrawResources::PrepareConstantBindings(
 	{
 		std::span<const std::byte> constantBytes;
 
-		switch (buffer.binding)
+		const bool isRendererConstant = buffer.registerSpace == kRendererRegisterSpace;
+		if (isRendererConstant)
 		{
-		case 0:
-			constantBytes = bytes(frameConstants);
-			break;
-		case 1:
-			constantBytes = bytes(viewConstants);
-			break;
-		case 2:
-			constantBytes = bytes(lightConstants);
-			break;
-		case 3:
-			constantBytes = bytes(passConstants);
-			break;
-		case 4:
-			constantBytes = bytes(objectConstants);
-			break;
-
-		case kMaterialConstantRegister:
-		case kPassDrawConstantRegister:
+			switch (buffer.binding)
+			{
+			case 0:
+				constantBytes = bytes(frameConstants);
+				break;
+			case 1:
+				constantBytes = bytes(viewConstants);
+				break;
+			case 2:
+				constantBytes = bytes(lightConstants);
+				break;
+			case 3:
+				constantBytes = bytes(passConstants);
+				break;
+			case 4:
+				constantBytes = bytes(objectConstants);
+				break;
+			case kLightInformationRegister:
+				constantBytes = bytes(lightInformation);
+				break;
+			default:
+				return Fail("PrepareConstantBindings: unsupported Renderer constant binding.");
+			}
+		}
+		else
 		{
 			const auto& parameters =
 				buffer.binding == kPassDrawConstantRegister ?
@@ -217,17 +241,12 @@ Result DrawResources::PrepareConstantBindings(
 			}
 
 			constantBytes = drawConstants;
-			break;
-		}
-		default:
-			return {false, "PrepareConstantBindings: Unsupported constant buffer binding."};
 		}
 
 		backend::ConstantAllocation allocation;
 
-		// Only frame/View/light/pass bindings may share one allocation inside this View preparation call.
-		// Draw-dependent constants need their own ranges. The cache is recreated for the next View.
-		const bool isCommonBuffer = buffer.binding < commonAllocations.size();
+		// RendererObject (b4) and space0 values belong to each draw.
+		const bool isCommonBuffer = isRendererConstant && buffer.binding != 4;
 
 		if (isCommonBuffer && commonAllocations[buffer.binding].gpuAddress)
 		{
@@ -282,6 +301,22 @@ Result DrawResources::PrepareSrvBindings(
 		//------------------------------------------
 		if (requirement.kind == ShaderResourceKind::StructuredBuffer)
 		{
+			if (requirement.registerSpace == kRendererRegisterSpace)
+			{
+				backend::SrvBinding binding;
+				binding.rootIndex = rootIndex;
+				binding.descriptor = requirement.binding == kSpotLightsRegister ?
+					drawContext.SpotLightsSrv() : drawContext.SpotShadowsSrv();
+				if (!binding.descriptor.ptr)
+				{
+					return Fail("PrepareSrvBindings: SpotLight or shadow buffer has not been prepared.");
+				}
+
+				command.m_packet.srvs.push_back(binding);
+				++rootIndex;
+				continue;
+			}
+
 			const backend::StructuredBufferGpuData* gpuData = nullptr;
 
 			Result resolved = ResolveStructuredBuffer(inputs.parameters, requirement, gpuData);
@@ -385,7 +420,7 @@ Result DrawResources::PrepareCommands(
 {
 	// This cache is deliberately local to one PrepareCommands call for one View.
 	// Moving it to frame-global state would reuse Camera A addresses when preparing Camera B.
-	std::array<backend::ConstantAllocation, 4> commonAllocations{};
+	std::array<backend::ConstantAllocation, kLightInformationRegister + 1> commonAllocations{};
 
 	// Create a draw command for every PlannedDraw.
 	// PlannedDraw has index of RenderObject and override settings for a draw.

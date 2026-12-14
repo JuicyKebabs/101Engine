@@ -100,6 +100,198 @@ std::vector<std::byte> Draw(
 	return ReadFrame(renderer, target, std::move(frame), visibleDraws + shadows);
 }
 
+void VerifySpotLighting(Renderer& renderer, RenderTargetTextureHandle target, const sandbox::SkinningDemo& demo)
+{
+	const auto draw = [&](const LightData& lights)
+	{
+		FrameRenderData frame;
+		frame.lights = lights;
+		RenderView view;
+		view.output = target;
+		view.drawSettings.passShader = demo.shaders.forward;
+		frame.views.push_back(view);
+
+		RenderObject receiver;
+		receiver.geometry = demo.geometry;
+		receiver.materialBinding.handle = demo.floorMaterial;
+		receiver.vertexFactoryBinding.handle = demo.shaders.staticMesh;
+		const Vector3 translation{ 0, 0, 0.5f };
+		receiver.world = Matrix4x4::CreateRotationX(-0.3f) * Matrix4x4::CreateTranslation(translation);
+		frame.objects.push_back(receiver);
+		return ReadFrame(renderer, target, std::move(frame), 2);
+	};
+
+	const auto pixelChannel = [](const std::vector<std::byte>& pixels, std::size_t x, std::size_t channel)
+	{
+		return std::to_integer<int>(pixels[(128 * 256 + x) * 4 + channel]);
+	};
+
+	LightData noLights;
+	const auto ambientOnly = draw(noLights);
+	LightData ambientWithExplicitDirectional;
+	DirectionalLight noDirectLight;
+	noDirectLight.lightColor = {};
+	ambientWithExplicitDirectional.directionalLight = noDirectLight;
+	Check(draw(ambientWithExplicitDirectional) == ambientOnly,
+		"An absent directional light must preserve ambient without the default white direct contribution.");
+
+	SpotLight redLight;
+	redLight.position.z = 1.0f;
+	redLight.direction.z = -1.0f;
+	redLight.color.x = 1.0f;
+	redLight.color.y = 0;
+	redLight.color.z = 0;
+	redLight.range = 1.25f;
+	redLight.innerConeAngleDegrees = 8.0f;
+	redLight.outerConeAngleDegrees = 25.0f;
+	redLight.castShadows = true;
+
+	LightData spotOnly;
+	spotOnly.spotLights.push_back(redLight);
+	const auto red = draw(spotOnly);
+	Check(pixelChannel(red, 128, 0) > pixelChannel(ambientOnly, 128, 0) + 20 &&
+		pixelChannel(red, 128, 1) == pixelChannel(ambientOnly, 128, 1) &&
+		pixelChannel(red, 128, 2) == pixelChannel(ambientOnly, 128, 2),
+		"The first SpotLight must illuminate only its color channel.");
+	Check(pixelChannel(red, 146, 0) > pixelChannel(ambientOnly, 146, 0) &&
+		pixelChannel(red, 146, 0) < pixelChannel(red, 128, 0) &&
+		pixelChannel(red, 164, 0) == pixelChannel(ambientOnly, 164, 0),
+		"SpotLight contribution must fall off between the cone angles and end outside the outer cone.");
+
+	LightData combined = spotOnly;
+	SpotLight greenLight = redLight;
+	greenLight.color.x = 0;
+	greenLight.color.y = 1.0f;
+	combined.spotLights.push_back(greenLight);
+	DirectionalLight directional;
+	directional.lightDirection = { 0, 0, -1, 0 };
+	directional.lightColor = { 0, 0, 0.75f, 1 };
+	combined.directionalLight = directional;
+	const auto mixed = draw(combined);
+	Check(pixelChannel(mixed, 128, 0) == pixelChannel(red, 128, 0) &&
+		pixelChannel(mixed, 128, 1) > pixelChannel(red, 128, 1) + 20 &&
+		pixelChannel(mixed, 128, 2) > pixelChannel(red, 128, 2) + 20,
+		"Lambert lighting must sum both SpotLights and the directional contribution.");
+
+	spotOnly.spotLights.front().range = 0.4f;
+	const auto outsideRange = draw(spotOnly);
+	Check(outsideRange == ambientOnly && draw(noLights) == ambientOnly,
+		"Out-of-range and empty SpotLight submissions must match the ambient-only image.");
+}
+
+void VerifySpotShadows(Renderer& renderer, RenderTargetTextureHandle target, const sandbox::SkinningDemo& demo)
+{
+	RenderTargetTextureDesc secondTargetDescription;
+	secondTargetDescription.width = 256;
+	secondTargetDescription.height = 256;
+	const auto secondTarget = renderer.CreateRenderTargetTexture(secondTargetDescription);
+	Check(secondTarget.result);
+
+	const auto draw = [&](bool castRed, bool castGreen, float waveAmplitude, bool twoViews, float redOffset = 0)
+	{
+		FrameRenderData frame;
+		frame.time = 1.55f;
+		frame.shadowPassShader = demo.shaders.shadow;
+		RenderView view;
+		view.id = 1;
+		view.output = target;
+		view.drawSettings.passShader = demo.shaders.forward;
+		frame.views.push_back(view);
+		if (twoViews)
+		{
+			view.id = 2;
+			view.output = secondTarget.handle;
+			frame.views.push_back(view);
+		}
+
+		DirectionalLight directional;
+		directional.lightDirection = { 0, 0, -1, 0 };
+		directional.lightColor = { 0, 0, 0.5f, 1 };
+		frame.lights.directionalLight = directional;
+
+		SpotLight red;
+		red.position.x = -0.45f + redOffset;
+		red.position.z = 1.25f;
+		red.direction.z = -1;
+		red.color.y = 0;
+		red.color.z = 0;
+		red.range = 3;
+		red.innerConeAngleDegrees = 50;
+		red.outerConeAngleDegrees = 60;
+		red.castShadows = castRed;
+		SpotLight green = red;
+		green.position.x = 0.45f;
+		green.color.x = 0;
+		green.color.y = 1;
+		green.castShadows = castGreen;
+		frame.lights.spotLights.push_back(red);
+		frame.lights.spotLights.push_back(green);
+
+		RenderObject receiver;
+		receiver.geometry = demo.geometry;
+		receiver.materialBinding.handle = demo.floorMaterial;
+		receiver.vertexFactoryBinding.handle = demo.shaders.staticMesh;
+		const Vector3 receiverPosition{ 0, 0, 0.5f };
+		receiver.world = Matrix4x4::CreateTranslation(receiverPosition);
+		frame.objects.push_back(receiver);
+
+		RenderObject caster = receiver;
+		caster.materialBinding.handle = demo.material;
+		caster.castShadow = true;
+		caster.targetViews.push_back(1);
+		const Vector3 casterPosition{ 0, 0, 0.75f };
+		const Vector3 casterScale{ 0.2f, 0.4f, 1.0f };
+		caster.world = Matrix4x4::CreateScale(casterScale) * Matrix4x4::CreateTranslation(casterPosition);
+		MaterialParameter amplitude;
+		amplitude.name = "WaveAmplitude";
+		amplitude.value = waveAmplitude;
+		caster.materialBinding.overrides.push_back(amplitude);
+		MaterialParameter alphaCutoff;
+		alphaCutoff.name = "AlphaCutoff";
+		alphaCutoff.value = 0.0f;
+		caster.materialBinding.overrides.push_back(alphaCutoff);
+		frame.objects.push_back(caster);
+
+		const std::size_t expectedDraws = 4 + castRed + castGreen + (twoViews ? 2 : 0);
+		const auto readbackTarget = twoViews ? secondTarget.handle : target;
+		return ReadFrame(renderer, readbackTarget, std::move(frame), expectedDraws);
+	};
+
+	const auto channel = [](const std::vector<std::byte>& pixels, std::size_t x, std::size_t component)
+	{
+		return std::to_integer<int>(pixels[(128 * 256 + x) * 4 + component]);
+	};
+
+	const auto unshadowed = draw(false, false, 0, false);
+	const auto redOnly = draw(true, false, 0, false);
+	const auto both = draw(true, true, 0, false);
+	Check(channel(redOnly, 157, 0) + 20 < channel(unshadowed, 157, 0) &&
+		channel(redOnly, 99, 1) == channel(unshadowed, 99, 1),
+		"Enabling the red SpotLight shadow must affect only the red contribution.");
+	Check(channel(both, 99, 1) + 20 < channel(redOnly, 99, 1) &&
+		channel(both, 157, 0) == channel(redOnly, 157, 0) &&
+		channel(both, 128, 0) == channel(unshadowed, 128, 0),
+		"Two SpotLights must sample their own depth slices and preserve the unoccluded center.");
+
+	const auto deformed = draw(true, true, 0.35f, false);
+	Check(channel(deformed, 157, 0) > channel(both, 157, 0) + 20,
+		"Moving the caster through EvaluateVertex must move its SpotLight shadow.");
+
+	const auto movedLight = draw(true, false, 0, false, 0.45f);
+	Check(channel(movedLight, 157, 0) > channel(redOnly, 157, 0) + 20 &&
+		channel(movedLight, 128, 0) + 20 < channel(redOnly, 128, 0),
+		"Moving a SpotLight must rebuild its projection and shadow footprint.");
+
+	const auto otherView = draw(true, true, 0, true);
+	Check(channel(otherView, 157, 0) == channel(unshadowed, 157, 0) &&
+		channel(otherView, 99, 1) == channel(unshadowed, 99, 1),
+		"A Scene View without the caster must not see another View's SpotLight shadow.");
+
+	Check(draw(false, false, 0, false) == unshadowed,
+		"Disabling both SpotLight shadows must not sample the previous frame's slices.");
+	Check(renderer.DestroyRenderTargetTexture(secondTarget.handle));
+}
+
 std::size_t DrawAtFrustumEdge(
 	Renderer& renderer, RenderTargetTextureHandle target, const sandbox::SkinningDemo& demo,
 	bool expandBounds)
@@ -120,7 +312,7 @@ std::size_t DrawAtFrustumEdge(
 
 	view.view = Matrix4x4::Identity();
 	view.projection = Matrix4x4::Identity();
-	frame.directionalLight.reset();
+	frame.lights.directionalLight.reset();
 	frame.objects.clear();
 	frame.objects.push_back(std::move(object));
 	frame.views.push_back(view);
@@ -521,6 +713,9 @@ int wmain(int argc, wchar_t** argv)
 		targetDesc.height = 256;
 		const auto target = renderer.CreateRenderTargetTexture(targetDesc);
 		Check(target.result);
+
+		VerifySpotLighting(renderer, target.handle, demo);
+		VerifySpotShadows(renderer, target.handle, demo);
 
 		// Exercise a single caster of each factory so success cannot depend on the other one.
 		for (const std::size_t caster : {std::size_t{1}, std::size_t{2}})

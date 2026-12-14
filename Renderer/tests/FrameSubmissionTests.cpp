@@ -350,6 +350,15 @@ void VerifyFrameSubmission()
 	VerifyDxilShaderRegistration(renderer);
 	VerifyStructuredBufferLifecycle(renderer);
 
+	FrameRenderData invalidLighting;
+	SpotLight invalidSpotLight;
+	invalidSpotLight.direction.x = 1.0f;
+	invalidLighting.lights.spotLights.push_back(invalidSpotLight);
+	const Result rejectedLight = renderer.SubmitFrameRenderData(std::move(invalidLighting));
+	Require(!rejectedLight.IsSuccess() && invalidLighting.lights.spotLights.size() == 1,
+		"Submit must reject a non-unit SpotLight direction without consuming the input.");
+	CheckSkipped(renderer);
+
 	Win32WindowOutputDesc outputDescription{};
 	outputDescription.window = window.window;
 	outputDescription.width = 320;
@@ -411,6 +420,8 @@ void VerifyFrameSubmission()
 	frame.objects.push_back(registeredObject);
 	frame.objects.push_back(registeredObject);
 	frame.views.push_back(outputView);
+	SpotLight spotLight;
+	frame.lights.spotLights.push_back(spotLight);
 	Check(renderer.SubmitFrameRenderData(std::move(frame)));
 
 	FrameRenderData duplicate;

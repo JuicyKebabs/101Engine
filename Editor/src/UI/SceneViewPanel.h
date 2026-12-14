@@ -8,6 +8,7 @@
 #include "Engine/Core/Guid/Guid.h"
 #include "Core/EditorViewportContext.h"
 #include "UI/DocumentTabBar.h"
+#include "UI/SpotLightOverlay.h"
 
 //--------------------------------------------------------------------------------------------
 // SceneViewPanel class
@@ -83,10 +84,17 @@ struct ViewportOverlayData
 
 	// World-Space Canvas rectangles projected into Scene View.
 	std::vector<ViewportCanvasRect> worldCanvasRects;
+	SpotLightOverlay spotLights;
 
 	// List of Canvas items for the breadcrumb navigation in the canvas view panel
 	// Ancestors of the current focused Canvas up to the root Canvas in the hierarchy, including the currently focused Canvas
 	std::vector<CanvasBreadcrumbItem> canvasBreadcrumbs;
+};
+
+struct ViewportPickRequest
+{
+	Vector2 viewportUV;
+	Guid actorGuid;
 };
 
 enum class SceneTransformTool
@@ -161,8 +169,7 @@ public:
 	// Consume a resize request from the scene view panel and return the new width and height
 	bool ConsumeResizeRequest(UINT& outWidth, UINT& outHeight);
 
-	// Consume a pick request and return the viewport UV coordinates of the mouse click
-	bool ConsumePickRequest(Vector2& outViewportUV);
+	std::optional<ViewportPickRequest> ConsumePickRequest();
 
 	// Consume a canvas open request and return the Guid of the canvas to be opened
 	bool ConsumeCanvasOpenRequest(Guid& outCanvasActorGuid);
@@ -190,6 +197,7 @@ private:
 
 	void DrawTransformTools(bool canSwitch, bool acceptsKeyboard);
 	bool DrawTransformGizmo(SceneTransformGizmo& gizmo, bool imageHovered);
+	Guid DrawSpotLightOverlay(const SpotLightOverlay& overlay, bool canPickIcon) const;
 	void DrawCanvasRectTools(bool canSwitch, bool acceptsKeyboard);
 	bool DrawCanvasRectHandles(CanvasRectGizmo& gizmo, bool canStart);
 
@@ -215,9 +223,7 @@ private:
 	// triggering a resize of the render target
 	bool m_isViewportResized = false;	
 
-	// Request for picking an Actor in the scene view panel, based on mouse click position
-	Vector2 m_pickUV = Vector2::Zero();	// Store the UV coordinates of the mouse click in the viewport for picking actors
-	bool m_hasPickRequest = false;		// Flag to indicate if a pick request has been made (mouse click in the viewport)
+	std::optional<ViewportPickRequest> m_pickRequest;
 
 	// Request for manipulating the breadcrumb navigation in the canvas view panel (clicking on a Canvas item to open it)
 	Guid m_canvasOpenRequest;	// Store the Guid of the canvas that will be opened after clicking the breadcrumb item in the canvas view panel

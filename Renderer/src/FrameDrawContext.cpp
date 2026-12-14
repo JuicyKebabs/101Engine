@@ -2,11 +2,13 @@
 #include "SceneOutputResources.h"
 #include "Failure.h"
 #include "Math/Finite.h"
+#include "ShaderCommonInputs.h"
 #include <cmath>
 #include <limits>
 #include "Graph/RenderPassContext.h"
 
 #include <algorithm>
+#include <numbers>
 
 namespace rendering::detail
 {
@@ -33,11 +35,18 @@ template <class Target> void AddUniqueUploadTarget(std::vector<Target>& targets,
 } // namespace
 
 FrameDrawContext::FrameDrawContext(
-	const FrameRenderData& frame, const FrameDrawServices& services,
-	std::vector<DrawDiagnostic>& diagnostics, std::size_t& drawnObjects) noexcept
-	: m_sceneResources(services.sceneResources), m_frame(frame),
-	  m_resources(*services.draws), m_backend(*services.backend), m_depth(*services.depth),
-	  m_bindings(*services.bindings), m_diagnostics(diagnostics), m_drawnObjects(drawnObjects)
+	const FrameRenderData& frame,
+	const FrameDrawServices& services,
+	std::vector<DrawDiagnostic>& diagnostics,
+	std::size_t& drawnObjects) noexcept
+	: m_sceneResources(services.sceneResources),
+	  m_frame(frame),
+	  m_resources(*services.draws),
+	  m_backend(*services.backend),
+	  m_depth(*services.depth),
+	  m_bindings(*services.bindings),
+	  m_diagnostics(diagnostics),
+	  m_drawnObjects(drawnObjects)
 {
 }
 
@@ -49,13 +58,83 @@ Result FrameDrawContext::PrepareSceneImages(const RenderView& view, SceneOutputI
 	}
 
 	return m_sceneResources->Prepare(
-		view, m_backend, m_resources, images,
-		shadowPreparation, m_frame.directionalLight.has_value());
+		view,
+		m_backend,
+		m_resources,
+		images,
+		shadowPreparation,
+		m_frame.lights.directionalLight.has_value());
 }
 
 backend::DepthTexture& FrameDrawContext::DisabledShadow() noexcept
 {
 	return m_sceneResources->DisabledShadow();
+}
+
+backend::DepthTexture& FrameDrawContext::DisabledSpotShadow() noexcept
+{
+	return m_sceneResources->DisabledSpotShadow();
+}
+
+Result FrameDrawContext::PrepareSpotShadowDepth(SceneOutputImages& images)
+{
+	return m_sceneResources->PrepareSpotShadowDepth(m_backend, images);
+}
+
+void FrameDrawContext::PlanSpotShadowViews()
+{
+	const auto& lights = m_frame.lights.spotLights;
+	constexpr float degreesToRadians = std::numbers::pi_v<float> / 180.0f;
+
+	// For every submitted spot light, compute a view and projection for its shadow map if it casts shadows.
+	for (std::size_t index = 0; index < lights.size(); ++index)
+	{
+		const SpotLight& light = lights[index];
+
+		// Ignore non shadow-casting lights.
+		if (!light.castShadows)
+		{
+			continue;
+		}
+
+		// FOV is the full angle of the outer cone.
+		const float fieldOfView = 2.0f * light.outerConeAngleDegrees * degreesToRadians;
+
+		// The projection helper rejects almost coincident planes and near-zero FOV.
+		const bool validFrustum = fieldOfView > 2e-5f && light.range - light.shadowNearPlane > 1e-5f;
+		
+		if (!validFrustum || m_spotShadowViews.size() == kMaxSpotShadowSlices)
+		{
+			++m_omittedSpotShadows;
+			continue;
+		}
+
+		Vector3 up = Vector3::Up();
+		
+		// If the light direction is nearly parallel to the up vector,
+		// use a different up vector to avoid gimbal lock.
+		if (std::abs(light.direction.Dot(up)) > 0.95f)
+		{
+			up = Vector3::Right();
+		}
+
+		SpotShadowView shadow;
+		shadow.lightIndex = index;
+		// Orient at the origin so adding a unit direction to a large world
+		// position cannot round the look-at target back onto the light.
+		shadow.view = Matrix4x4::CreateTranslation(light.position * -1.0f) *
+			Matrix4x4::CreateLookAt(Vector3::Zero(), light.direction, up);
+		shadow.projection = Matrix4x4::CreatePerspectiveFov(fieldOfView, 1.0f, light.shadowNearPlane, light.range);
+		shadow.viewProjection = shadow.view * shadow.projection;
+		
+		if (!Finite(shadow.viewProjection))
+		{
+			++m_omittedSpotShadows;
+			continue;
+		}
+
+		m_spotShadowViews.push_back(shadow);
+	}
 }
 
 backend::DepthTexture* FrameDrawContext::SceneDepth(SceneOutputImages& images) noexcept
@@ -158,8 +237,7 @@ Result FrameDrawContext::ResolveObjectInputs(
 		for (const auto& requirement : inputs.pipeline->layout.resources)
 		{
 			// Skip the non texture requirement and built-in shadow map texture.
-			if (requirement.kind != ShaderResourceKind::Texture2D ||
-				requirement.name == "RendererShadowMap")
+			if (!IsSampledTexture(requirement.kind) || requirement.registerSpace == kRendererRegisterSpace)
 			{
 				continue;
 			}
@@ -340,6 +418,7 @@ Result FrameDrawContext::SelectAvailableDraws(
 
 		const auto& object = m_frame.objects[objectIndex];
 
+		// Skip objects that are not shadow-casting when recording a shadow pass.
 		if (pass.shadowPass && !object.castShadow)
 		{
 			continue;
@@ -504,7 +583,7 @@ Result FrameDrawContext::CollectUploadTargets(
 
 		for (const auto& requirement : inputs.pipeline->layout.resources)
 		{
-			if (requirement.kind != ShaderResourceKind::Texture2D)
+			if (!IsSampledTexture(requirement.kind))
 			{
 				continue;
 			}
@@ -536,14 +615,21 @@ Result FrameDrawContext::ResolveSample(
 	SampledTexture& sample,
 	const PassRecordingInputs& pass)
 {
-	if (requirement.name == "RendererShadowMap")
+	if (requirement.registerSpace == kRendererRegisterSpace)
 	{
-		if (!pass.shadow.texture || !pass.shadow.texture->AllowsSampling())
+		const bool expectsArray = requirement.kind == ShaderResourceKind::Texture2DArray;
+		auto* depth = pass.shadow.directionalTexture;
+		if (expectsArray)
+		{
+			depth = pass.shadow.spotTexture ? pass.shadow.spotTexture : &DisabledSpotShadow();
+		}
+
+		if (!depth || !depth->AllowsSampling() || depth->IsArray() != expectsArray)
 		{
 			return Fail("The Scene View has no safe common Shadow sample binding.");
 		}
 
-		sample = pass.shadow.texture;
+		sample = depth;
 		return {};
 	}
 
@@ -564,7 +650,7 @@ bool FrameDrawContext::AreResourcesPrepared(const DrawInputs& inputs, const Pass
 
 	for (const auto& requirement : inputs.pipeline->layout.resources)
 	{
-		if (requirement.kind != ShaderResourceKind::Texture2D)
+		if (!IsSampledTexture(requirement.kind))
 		{
 			continue;
 		}
@@ -701,7 +787,7 @@ Result FrameDrawContext::DeclareDrawResources(
 
 		for (const auto& requirement : inputs.pipeline->layout.resources)
 		{
-			if (requirement.kind != ShaderResourceKind::Texture2D)
+			if (!IsSampledTexture(requirement.kind))
 			{
 				continue;
 			}
@@ -826,7 +912,7 @@ Result FrameDrawContext::CheckOutputReadOrder(
 
 		for (const auto& requirement : inputs.pipeline->layout.resources)
 		{
-			if (requirement.kind != ShaderResourceKind::Texture2D)
+			if (!IsSampledTexture(requirement.kind))
 			{
 				continue;
 			}
@@ -879,10 +965,85 @@ Result FrameDrawContext::CheckOutputReadOrder(
 // Compute a conservative upper bound before recording: aligned constants and SRV slots.
 // Repeated common constants may make actual use smaller, but cannot make it larger than this bound.
 // Reject hard-limit overflow before casts or GPU addresses/handles are issued.
+Result FrameDrawContext::PrepareSpotLights()
+{
+	if (!m_spotLightsRequired)
+	{
+		return PrepareSpotShadowData();
+	}
+
+	const auto& lights = m_frame.lights.spotLights;
+	std::vector<SpotLightGpuData> packedLights((std::max)(std::size_t{1}, lights.size()));
+	constexpr float degreesToRadians = std::numbers::pi_v<float> / 180.0f;
+
+	// Pack the SpotLight data into a GPU data structure for each light.
+	for (std::size_t index = 0; index < lights.size(); ++index)
+	{
+		const SpotLight& source = lights[index];
+		SpotLightGpuData& packed = packedLights[index];
+		packed.position = source.position;
+		packed.range = source.range;
+		packed.direction = source.direction;
+		packed.intensity = source.intensity;
+		packed.color = source.color;
+		packed.cosInnerCone = std::cos(source.innerConeAngleDegrees * degreesToRadians);
+		packed.cosOuterCone = std::cos(source.outerConeAngleDegrees * degreesToRadians);
+	}
+
+	// Associate each shadow-casting light with its corresponding shadow index in the packed array.
+	for (std::size_t slot = 0; slot < m_spotShadowViews.size(); ++slot)
+	{
+		packedLights[m_spotShadowViews[slot].lightIndex].shadowIndex = static_cast<std::int32_t>(slot);
+	}
+
+	// Allocate a structured buffer SRV for the packed SpotLight data.
+	const Result prepared =
+		m_backend.AllocateFrameStructuredSrv(
+			std::as_bytes(std::span<const SpotLightGpuData>(packedLights)),
+			sizeof(SpotLightGpuData),
+			m_spotLightsSrv);
+
+	if (!prepared.IsSuccess())
+	{
+		return prepared;
+	}
+
+	return PrepareSpotShadowData();
+}
+
+Result FrameDrawContext::PrepareSpotShadowData()
+{
+	if (!m_spotShadowsRequired)
+	{
+		return {};
+	}
+
+	std::array<SpotShadowGpuData, kMaxSpotShadowSlices> packedShadows;
+
+	// Pack the SpotShadow data into a GPU data structure for each shadow-casting light.
+	for (std::size_t slot = 0; slot < m_spotShadowViews.size(); ++slot)
+	{
+		const SpotShadowView& view = m_spotShadowViews[slot];
+		SpotShadowGpuData& packed = packedShadows[slot];
+		packed.viewProjection = view.viewProjection;
+		packed.receiverBias = m_frame.lights.spotLights[view.lightIndex].shadowBias;
+		packed.textureIndex = static_cast<std::uint32_t>(slot);
+	}
+
+	const auto elementCount = (std::max)(std::size_t{1}, m_spotShadowViews.size());
+	
+	// Allocate a structured buffer SRV for the packed SpotShadow data.
+	return m_backend.AllocateFrameStructuredSrv(
+		std::as_bytes(std::span<const SpotShadowGpuData>(packedShadows.data(), elementCount)),
+		sizeof(SpotShadowGpuData),
+		m_spotShadowsSrv);
+}
+
 Result FrameDrawContext::EstimateRequirements(
 	std::span<const PlannedDraw> draws,
 	const PassRecordingInputs& pass,
-	std::uint64_t& constantBytes, std::uint64_t& descriptors)
+	std::uint64_t& constantBytes,
+	std::uint64_t& descriptors)
 {
 	for (const PlannedDraw& draw : draws)
 	{
@@ -904,7 +1065,24 @@ Result FrameDrawContext::EstimateRequirements(
 
 		for (const auto& resource : inputs.pipeline->layout.resources)
 		{
-			if (resource.kind != ShaderResourceKind::Sampler)
+			const bool isCommonBuffer = resource.kind == ShaderResourceKind::StructuredBuffer &&
+				resource.registerSpace == kRendererRegisterSpace;
+			if (isCommonBuffer)
+			{
+				const bool isSpotLights = resource.binding == kSpotLightsRegister;
+				bool& required = isSpotLights ? m_spotLightsRequired : m_spotShadowsRequired;
+
+				if (!required)
+				{
+					const auto count = isSpotLights ? m_frame.lights.spotLights.size() : m_spotShadowViews.size();
+					const auto stride = isSpotLights ? sizeof(SpotLightGpuData) : sizeof(SpotShadowGpuData);
+					const auto byteCount = (std::max)(std::uint64_t{1}, static_cast<std::uint64_t>(count)) * stride;
+					constantBytes += (byteCount + 255) & ~std::uint64_t(255);
+					++descriptors;
+					required = true;
+				}
+			}
+			else if (resource.kind != ShaderResourceKind::Sampler)
 			{
 				++descriptors;
 			}

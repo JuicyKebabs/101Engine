@@ -1,17 +1,5 @@
-cbuffer RendererView : register(b1)
-{
-    row_major float4x4 view;
-    row_major float4x4 projection;
-    float4 cameraPosition;
-    row_major float4x4 shadowViewProjection;
-    float4 shadowInformation;
-};
-cbuffer RendererObject : register(b4)
-{
-    row_major float4x4 world;
-    row_major float4x4 normalMatrix;
-    float4 tint;
-};
+#include "Common.hlsli"
+
 struct Output
 {
     float4 position : SV_POSITION;

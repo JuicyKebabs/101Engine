@@ -217,6 +217,7 @@ Result BuildRootSignature(
 		D3D12_ROOT_PARAMETER param{};
 		param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
 		param.Descriptor.ShaderRegister = cb.binding;
+		param.Descriptor.RegisterSpace = cb.registerSpace;
 		param.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 
 		rootParameters.push_back(param);
@@ -233,7 +234,7 @@ Result BuildRootSignature(
 		range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
 		range.NumDescriptors = 1;
 		range.BaseShaderRegister = resource.binding;
-		range.RegisterSpace = 0;
+		range.RegisterSpace = resource.registerSpace;
 		range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
 		descriptorRanges.push_back(range);
@@ -258,6 +259,7 @@ Result BuildRootSignature(
 
 		D3D12_STATIC_SAMPLER_DESC staticSampler{};
 		staticSampler.ShaderRegister = sampler.binding;
+		staticSampler.RegisterSpace = sampler.registerSpace;
 		staticSampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
 
 		auto addressMode = sampler.binding == 0 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -267,7 +269,7 @@ Result BuildRootSignature(
 
 		staticSampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
 
-		if (sampler.binding == 2)
+		if (sampler.registerSpace == detail::kRendererRegisterSpace)
 		{
 			// Comparison is part of the reserved Shadow sampler contract.
 			// Ordinary s0/s1 retain their existing wrap/clamp interpretation.

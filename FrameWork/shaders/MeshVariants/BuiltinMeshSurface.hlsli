@@ -1,5 +1,9 @@
 #include "MeshMaterialInterface.hlsli"
 
+#if MATERIAL_LIT && !defined(MATERIAL_ALPHA_ONLY)
+#include "MeshLighting.hlsli"
+#endif
+
 cbuffer MeshMaterialParameter : register(b5)
 {
     float4 BaseColor;
@@ -20,7 +24,15 @@ float4 SampleMaterialTexture(float2 uv)
 
 float4 EvaluateSurface(SurfaceInput input)
 {
-    return SampleMaterialTexture(input.uv) * BaseColor * input.color;
+#if defined(MATERIAL_ALPHA_ONLY)
+    return float4(0, 0, 0, SampleMaterialTexture(input.uv).a * BaseColor.a * input.color.a);
+#else
+    float4 surface = SampleMaterialTexture(input.uv) * BaseColor * input.color;
+#if MATERIAL_LIT
+    surface.rgb = EvaluateLighting(surface.rgb, input);
+#endif
+    return surface;
+#endif
 }
 
 float GetAlphaCutoff()

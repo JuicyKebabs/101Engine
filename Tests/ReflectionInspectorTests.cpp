@@ -1,10 +1,12 @@
 #include "imgui.h"
 #include <stdexcept>
 #include "UI/Inspector/ReflectionInspector.h"
+#include "Engine/Component/SpotLightComponent.h"
 #include "Engine/Component/Transform.h"
 #include "Engine/Scene/ComponentRegistry.h"
 #include "Engine/Core/Reflection/ReflectionSerialization.h"
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
 
@@ -195,6 +197,46 @@ void TestColorPresentation()
 		"Color Inspector edits and cancels through the ordinary Vector4 property");
 }
 
+void TestSpotLightInspector()
+{
+	const auto* metadata = ComponentRegistry::Get().GetMetadata(typeid(SpotLightComponent));
+	Check(metadata != nullptr, "SpotLightComponent Inspector metadata is registered");
+	if (!metadata)
+	{
+		return;
+	}
+
+	const auto rows = ReflectionInspector::BuildRows(*metadata, ReflectionInspectorPolicy::Editable);
+	const auto* color = metadata->FindProperty("color");
+	const auto colorRow = std::find_if(rows.begin(), rows.end(), [color](const PropertyInspectorRow& row)
+	{
+		return row.property == color;
+	});
+	const bool hasColorEditor = colorRow != rows.end() && colorRow->editor == PropertyEditorKind::Color;
+	Check(rows.size() == 9 && hasColorEditor,
+		"SpotLightComponent Inspector lists its properties and uses an RGB color editor");
+
+	const auto* innerAngle = metadata->FindProperty("innerConeAngle");
+	Check(innerAngle != nullptr, "SpotLightComponent inner angle is reflected");
+	if (!innerAngle)
+	{
+		return;
+	}
+
+	SpotLightComponent light;
+	ReflectionInspector inspector;
+	Check(inspector.BeginEdit(*metadata, typeid(SpotLightComponent), &light, *innerAngle, light.GetInnerConeAngle()),
+		"SpotLightComponent angle edit begins");
+	Check(!inspector.PreviewEdit(*metadata, typeid(SpotLightComponent), &light, *innerAngle, 45.0f) &&
+		light.GetInnerConeAngle() == 20.0f,
+		"Invalid SpotLightComponent angle edits preserve the original value");
+	Check(inspector.PreviewEdit(*metadata, typeid(SpotLightComponent), &light, *innerAngle, 25.0f) &&
+		light.GetInnerConeAngle() == 25.0f,
+		"Valid SpotLightComponent angle edits use the regular Inspector transaction");
+	Check(inspector.CancelActiveEdit() && light.GetInnerConeAngle() == 20.0f,
+		"Cancel restores the SpotLightComponent angle");
+}
+
 // CPU regression of real ImGui events and ReflectionInspector::Draw. No
 // Windows input or private ImGui implementation is used to fake UI success.
 
@@ -365,6 +407,7 @@ int main()
 	Check(RunUnchangedNumericInteractionChecks() == EXIT_SUCCESS,
 		"Real Draw closes unchanged numeric interactions");
 	TestColorPresentation();
+	TestSpotLightInspector();
 	TestTransformPilot();
 	TestRowsAndTransaction();
 	TestDispatch();
