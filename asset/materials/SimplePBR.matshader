@@ -1,9 +1,5 @@
 #include "MeshMaterialInterface.hlsli"
 
-#if !defined(MATERIAL_ALPHA_ONLY)
-#include "MeshLighting.hlsli"
-#endif
-
 cbuffer MeshMaterialParameter : register(b5)
 {
     float4 BaseColor;
@@ -61,6 +57,18 @@ float3 EvaluateAmbientDiffuse(float3 baseColor, float3 ambientLight)
 {
     return ambientLight * baseColor * (1.0f - saturate(Metallic));
 }
+
+float3 EvaluateDirectPBR(
+    float3 baseColor, float3 normal, float3 viewDirection, float3 directionToLight, float3 radiance)
+{
+    float nDotL = saturate(dot(normal, directionToLight));
+    if (nDotL == 0 || !any(radiance))
+    {
+        return 0;
+    }
+
+    return EvaluatePBR(baseColor, normal, viewDirection, directionToLight) * radiance * nDotL;
+}
 #endif
 
 float4 EvaluateSurface(SurfaceInput input)
@@ -71,12 +79,16 @@ float4 EvaluateSurface(SurfaceInput input)
     float4 surface = BaseColor * input.color;
     float3 normal = normalize(input.worldNormal);
     float3 viewDirection = normalize(cameraPosition.xyz - input.worldPosition);
-    float3 directionToLight = normalize(-lightDirection.xyz);
-    float nDotL = saturate(dot(normal, directionToLight));
-    float shadow = EvaluateDirectionalShadow(input.worldPosition);
+    float3 directionToLight;
+    float3 radiance = EvaluateDirectionalLight(input.worldPosition, directionToLight);
+    float3 directLighting = EvaluateDirectPBR(surface.rgb, normal, viewDirection, directionToLight, radiance);
 
-    float3 directLighting = EvaluatePBR(surface.rgb, normal, viewDirection, directionToLight)
-        * lightColor.rgb * nDotL * shadow;
+    for (uint lightIndex = 0; lightIndex < spotLightCount; ++lightIndex)
+    {
+        radiance = EvaluateSpotLight(lightIndex, input.worldPosition, directionToLight);
+        directLighting += EvaluateDirectPBR(surface.rgb, normal, viewDirection, directionToLight, radiance);
+    }
+
     surface.rgb = directLighting + EvaluateAmbientDiffuse(surface.rgb, ambient.rgb);
     return surface;
 #endif

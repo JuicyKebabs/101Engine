@@ -584,6 +584,15 @@ set_tests_properties(EditorCameraControllerTests PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 
+add_executable(SpotLightOverlayTests
+    SpotLightOverlayTests.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/src/UI/SpotLightOverlay.cpp
+)
+
+target_include_directories(SpotLightOverlayTests PRIVATE ${CMAKE_SOURCE_DIR}/Editor/src)
+target_link_libraries(SpotLightOverlayTests PRIVATE 101Framework)
+add_test(NAME SpotLightOverlayTests COMMAND SpotLightOverlayTests)
+
 add_executable(ReflectionInspectorTests
     ReflectionInspectorTests.cpp
     ${CMAKE_SOURCE_DIR}/Editor/src/UI/Inspector/ReflectionInspector.cpp

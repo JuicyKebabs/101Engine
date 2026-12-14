@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <utility>
 #include "SceneViewPanel.h"
 #include "imgui.h"
 #include "ImGuizmo.h"
@@ -17,6 +19,8 @@ void SceneViewPanel::Render(
 	const DocumentTabBar::Callbacks& documentCallbacks
 )
 {
+	m_pickRequest.reset();
+
 	if (!ImGui::Begin("Scene"))
 	{
 		m_isHovered = false;
@@ -220,14 +224,6 @@ void SceneViewPanel::Render(
 		(isCameraGesture || io.MouseWheel != 0.0f || ImGui::IsKeyPressed(ImGuiKey_F, false));
 	bool blocksPicking = isDraggingTransform || isDraggingCanvasRect;
 
-	if (transformGizmo && getViewMode() == EditorViewportMode::Scene)
-	{
-		if (isDraggingTransform || !cameraInput)
-		{
-			blocksPicking = DrawTransformGizmo(*transformGizmo, imageHovered);
-		}
-	}
-
 	// Mouse input detection in Canvas View
 	if (getViewMode() == EditorViewportMode::Canvas && imageHovered && !isDraggingCanvasRect)
 	{
@@ -387,6 +383,7 @@ void SceneViewPanel::Render(
 		drawList->PopClipRect();
 	};
 
+	Guid spotLightPick;
 	if (getViewMode() == EditorViewportMode::Canvas)
 	{// Canvas View Mode
 		const ImU32 viewportColor = IM_COL32(
@@ -419,6 +416,13 @@ void SceneViewPanel::Render(
 	{// Scene View Mode
 		// Draw the canvas overlay rectangles for the world-space canvases projected into the scene view
 		drawCanvasRects(overlayData.worldCanvasRects);
+		const bool canPickIcon = canEditScene && imageClicked && !cameraInput;
+		spotLightPick = DrawSpotLightOverlay(overlayData.spotLights, canPickIcon);
+
+		if (transformGizmo && (isDraggingTransform || !cameraInput))
+		{
+			blocksPicking = DrawTransformGizmo(*transformGizmo, imageHovered);
+		}
 	}
 
 	// Handle mouse click events for picking actors in the scene
@@ -432,19 +436,94 @@ void SceneViewPanel::Render(
 		const float imageHeight = m_imageMax.y - m_imageMin.y;
 
 		// Calculate the UV coordinates of the mouse click relative to the image
-		if (imageWidth > 0.0f &&imageHeight > 0.0f)
+		if (imageWidth > 0.0f && imageHeight > 0.0f)
 		{
-			m_pickUV =
-			{
+			ViewportPickRequest pick;
+			pick.viewportUV = Vector2(
 				(mousePosition.x - m_imageMin.x) / imageWidth,
-				(mousePosition.y - m_imageMin.y) / imageHeight
-			};
-
-			m_hasPickRequest = true;
+				(mousePosition.y - m_imageMin.y) / imageHeight);
+			pick.actorGuid = spotLightPick;
+			m_pickRequest = pick;
 		}
 	}
 
 	ImGui::End();
+}
+
+Guid SceneViewPanel::DrawSpotLightOverlay(const SpotLightOverlay& overlay, bool canPickIcon) const
+{
+	Guid pickedActor;
+	if (overlay.icons.empty() && overlay.guides.empty())
+	{
+		return pickedActor;
+	}
+
+	const float imageWidth = m_imageMax.x - m_imageMin.x;
+	const float imageHeight = m_imageMax.y - m_imageMin.y;
+	const auto toScreenPosition = [&](const Vector2& uv)
+	{
+		return ImVec2(m_imageMin.x + imageWidth * uv.x, m_imageMin.y + imageHeight * uv.y);
+	};
+
+	constexpr ImU32 rangeColor = IM_COL32(225, 233, 245, 215);
+	constexpr ImU32 outerColor = IM_COL32(255, 185, 65, 255);
+	constexpr ImU32 innerColor = IM_COL32(105, 221, 255, 255);
+	ImDrawList* drawList = ImGui::GetWindowDrawList();
+	drawList->PushClipRect(m_imageMin, m_imageMax, true);
+
+	for (const SpotLightGuideSegment& segment : overlay.guides)
+	{
+		ImU32 color = rangeColor;
+		switch (segment.guide)
+		{
+		case SpotLightGuide::OuterCone:
+			color = outerColor;
+			break;
+		case SpotLightGuide::InnerCone:
+			color = innerColor;
+			break;
+		case SpotLightGuide::Range:
+			break;
+		}
+
+		const ImVec2 start = toScreenPosition(segment.startUV);
+		const ImVec2 end = toScreenPosition(segment.endUV);
+		const float thickness = segment.guide == SpotLightGuide::Range ? 1.0f : 1.5f;
+		drawList->AddLine(start, end, color, thickness);
+	}
+
+	constexpr float iconRadius = 12.0f;
+	float closestDistanceSquared = iconRadius * iconRadius;
+	const ImVec2 mouse = ImGui::GetMousePos();
+	for (const SpotLightIcon& icon : overlay.icons)
+	{
+		const ImVec2 center = toScreenPosition(icon.viewportUV);
+		const ImU32 ink = icon.selected ? outerColor : IM_COL32(246, 233, 192, 255);
+		drawList->AddCircleFilled(center, iconRadius, IM_COL32(31, 35, 43, 242));
+		drawList->AddCircle(center, iconRadius, ink, 0, icon.selected ? 2.0f : 1.0f);
+
+		const ImVec2 bodyMin(center.x - 7.0f, center.y - 3.0f);
+		const ImVec2 bodyMax(center.x - 2.0f, center.y + 3.0f);
+		drawList->AddRectFilled(bodyMin, bodyMax, ink, 1.0f);
+		const ImVec2 beam[] =
+		{
+			{ center.x, center.y - 2.0f }, { center.x + 7.0f, center.y - 5.0f },
+			{ center.x + 7.0f, center.y + 5.0f }, { center.x, center.y + 2.0f }
+		};
+		drawList->AddPolyline(beam, static_cast<int>(std::size(beam)), ink, ImDrawFlags_Closed, 1.0f);
+
+		const float dx = mouse.x - center.x;
+		const float dy = mouse.y - center.y;
+		const float distanceSquared = dx * dx + dy * dy;
+		if (canPickIcon && distanceSquared <= closestDistanceSquared)
+		{
+			closestDistanceSquared = distanceSquared;
+			pickedActor = icon.actorGuid;
+		}
+	}
+
+	drawList->PopClipRect();
+	return pickedActor;
 }
 
 void SceneViewPanel::DrawCanvasRectTools(bool canSwitch, bool acceptsKeyboard)
@@ -668,17 +747,9 @@ bool SceneViewPanel::ConsumeResizeRequest(UINT& outWidth, UINT& outHeight)
 	return true;
 }
 
-bool SceneViewPanel::ConsumePickRequest(Vector2& outViewportUV)
+std::optional<ViewportPickRequest> SceneViewPanel::ConsumePickRequest()
 {
-	if (!m_hasPickRequest)
-	{
-		return false;
-	}
-
-	outViewportUV = m_pickUV;
-	m_hasPickRequest = false;
-
-	return true;
+	return std::exchange(m_pickRequest, std::nullopt);
 }
 
 bool SceneViewPanel::ConsumeCanvasOpenRequest(Guid& outCanvasActorGuid)

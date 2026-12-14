@@ -35,6 +35,8 @@ public:
 
 	Result AllocateConstants(std::span<const std::byte> data, ConstantAllocation& output);
 
+	Result AllocateStructuredSrv(std::span<const std::byte> data, UINT stride, D3D12_GPU_DESCRIPTOR_HANDLE& output);
+
 	Result CopyDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_GPU_DESCRIPTOR_HANDLE& output);
 
 	[[nodiscard]]
@@ -44,6 +46,9 @@ public:
 	}
 
 private:
+	Result AllocateUpload(std::span<const std::byte> data, ConstantAllocation& output);
+	Result GetDescriptorSlot(D3D12_CPU_DESCRIPTOR_HANDLE& cpu, D3D12_GPU_DESCRIPTOR_HANDLE& gpu) const;
+
 	Device* m_device = nullptr;
 	std::unique_ptr<Buffer> m_constants;
 	std::unique_ptr<DescriptorHeap> m_descriptors;

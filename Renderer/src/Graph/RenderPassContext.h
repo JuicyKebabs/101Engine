@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RenderGraph.h"
+#include "GraphTextureBinding.h"
 #include <span>
 
 namespace rendering
@@ -22,8 +23,6 @@ class TextureReadbackTransfer;
 
 namespace rendering::graph
 {
-
-struct GraphTextureBinding;
 
 struct PassTextureInfo
 {
@@ -54,6 +53,7 @@ public:
 	Result GetTextureInfo(GraphTextureHandle texture, TextureUse intendedUse, PassTextureInfo& output);
 
 	Result RecordDrawCommands(std::span<const rendering::DrawCommand> commands);
+	Result SelectDepthSlice(GraphTextureHandle texture, std::uint32_t slice);
 	Result RecordTextureReadback(GraphTextureHandle texture, const backend::TextureReadbackTransfer& transfer);
 
 private:
@@ -61,8 +61,9 @@ private:
 		const RenderGraph& graph,
 		const CompiledPass& pass,
 		backend::CommandContext* commands,
-		const GraphTextureBinding* copySource) noexcept
-		: m_graph(graph), m_pass(pass), m_commands(commands), m_copySource(copySource)
+		const GraphTextureBinding* copySource,
+		std::span<const GraphTextureBinding> bindings) noexcept
+		: m_graph(graph), m_pass(pass), m_commands(commands), m_copySource(copySource), m_bindings(bindings)
 	{
 	}
 
@@ -70,6 +71,8 @@ private:
 	const CompiledPass& m_pass;
 	backend::CommandContext* m_commands = nullptr;
 	const GraphTextureBinding* m_copySource = nullptr;
+	std::span<const GraphTextureBinding> m_bindings;
+	bool m_depthSelected = false;
 
 	Result m_status;
 

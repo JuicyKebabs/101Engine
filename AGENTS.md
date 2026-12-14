@@ -239,6 +239,11 @@ When possible, independent work that does not prejudge that decision may continu
 
 ## Implementation Quality
 
+When building with a Visual Studio generator inside the Codex Windows sandbox,
+use `cmake --build <build-dir> --parallel 1 -- /nr:false`. MSBuild can stall
+when it runs multiple build nodes in this sandbox. Keep CMake regeneration
+enabled.
+
 AI-generated code follows the same engineering standards as user-written code.
 
 Before making significant changes:

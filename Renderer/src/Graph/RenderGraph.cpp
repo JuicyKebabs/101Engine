@@ -135,9 +135,14 @@ namespace
 		}
 
 		if (desc.width == 0 || desc.height == 0 || desc.mipLevels == 0 || desc.mipLevels > 32 ||
-			desc.arraySize != 1 || desc.sampleCount != 1 || desc.sampleQuality != 0)
+			desc.arraySize == 0 || desc.sampleCount != 1 || desc.sampleQuality != 0)
 		{
 			return { false, "ValidateImport: invalid texture dimensions, mip levels, array size, or sample count." };
+		}
+
+		if (desc.arraySize > 1 && desc.format != GraphTextureFormat::D32_Float)
+		{
+			return {false, "ValidateImport: only depth arrays are supported."};
 		}
 
 		if (desc.mipLevels != 1 &&
@@ -433,6 +438,7 @@ Result RenderGraph::Compile()
 			compiled.sourcePass = static_cast<std::uint32_t>(passIndex);
 			compiled.colors = source.colors;
 			compiled.depth = source.depth;
+			compiled.sequentialDepth = source.sequentialDepth;
 
 			// Validate every texture use in the pass.
 			for (const auto& use : source.uses)
@@ -510,6 +516,12 @@ Result RenderGraph::Compile()
 
 			if (compiled.depth)
 			{
+				const auto* description = FindTexture(compiled.depth->texture);
+				if (description->arraySize != 1)
+				{
+					return fail(compiled.depth->texture, "Depth arrays require sequential depth outputs.");
+				}
+
 				Result checked = compareAttachmentSettings(compiled.depth->texture);
 
 				if (!checked.IsSuccess())
@@ -529,6 +541,11 @@ Result RenderGraph::Compile()
 			if (compiled.depth)
 			{
 				compiled.outputLayout.depthFormat = FindTexture(compiled.depth->texture)->format;
+			}
+
+			if (!compiled.sequentialDepth.empty())
+			{
+				compiled.outputLayout.depthFormat = GraphTextureFormat::D32_Float;
 			}
 
 			if (previousAttachment)

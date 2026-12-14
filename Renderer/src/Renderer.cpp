@@ -560,8 +560,11 @@ Result Renderer::impl::ProcessSubmittedFrame(FrameRenderData&& frame, std::vecto
 
 	for (const PlannedPass& pass : lists)
 	{
-		const PassRecordingInputs inputs = MakePassRecordingInputs(frame, pass);
-		selected = context.CollectUploadTargets(pass.draws, inputs, geometries, textures);
+		selected = ForEachPassDrawList(frame, pass,
+			[&](const PassRecordingInputs& inputs, const std::vector<PlannedDraw>& draws)
+			{
+				return context.CollectUploadTargets(draws, inputs, geometries, textures);
+			});
 
 		if (!selected.IsSuccess())
 		{
@@ -588,15 +591,17 @@ Result Renderer::impl::ProcessSubmittedFrame(FrameRenderData&& frame, std::vecto
 
 	for (PlannedPass& pass : lists)
 	{
-		const PassRecordingInputs inputs = MakePassRecordingInputs(frame, pass);
-		Result prepared = context.CheckPreparedDraws(pass.draws, inputs);
+		const Result prepared = ForEachPassDrawList(frame, pass,
+			[&](const PassRecordingInputs& inputs, std::vector<PlannedDraw>& draws)
+			{
+				const Result ready = context.CheckPreparedDraws(draws, inputs);
+				if (!ready.IsSuccess())
+				{
+					return ready;
+				}
 
-		if (!prepared.IsSuccess())
-		{
-			return prepared;
-		}
-
-		prepared = context.EstimateRequirements(pass.draws, inputs, constantBytes, descriptorCount);
+				return context.EstimateRequirements(draws, inputs, constantBytes, descriptorCount);
+			});
 
 		if (!prepared.IsSuccess())
 		{
@@ -622,6 +627,12 @@ Result Renderer::impl::ProcessSubmittedFrame(FrameRenderData&& frame, std::vecto
 	if (!begun.IsSuccess())
 	{
 		return begun;
+	}
+
+	const Result lightsPrepared = context.PrepareSpotLights();
+	if (!lightsPrepared.IsSuccess())
+	{
+		return lightsPrepared;
 	}
 
 	//----------------------------------------------------------------------------------------------

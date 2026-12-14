@@ -64,6 +64,7 @@ struct PassDescription
 	std::vector<PassTextureUse> uses;
 	std::vector<ColorAttachment> colors;
 	std::optional<DepthAttachment> depth;
+	std::vector<GraphTextureHandle> sequentialDepth;
 };
 
 class RenderPass
@@ -101,6 +102,8 @@ public:
 	Result ReadTexture(GraphTextureHandle texture, ShaderStage stages);
 	Result ColorOutput(ColorAttachment attachment);
 	Result DepthOutput(DepthAttachment attachment);
+	// Depth-only mode. The Executor clears every slice of each declared texture.
+	Result ClearedDepthOutput(GraphTextureHandle texture);
 	Result SetExecute(ExecuteCallback execute);
 
 	Result CopyTextureSource(GraphTextureHandle texture);

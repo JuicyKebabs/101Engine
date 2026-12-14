@@ -245,7 +245,7 @@ namespace sandbox
 		using namespace rendering;
 		DirectionalLight light;
 		light.lightDirection = { 0.0f, -0.6f, -0.8f, 0.0f };
-		frame.directionalLight = light;
+		frame.lights.directionalLight = light;
 		frame.time = time;
 		frame.shadowPassShader = demo.shaders.shadow;
 		view.drawSettings.passShader = demo.shaders.forward;

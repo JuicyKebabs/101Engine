@@ -5,6 +5,7 @@
 #include "GraphExecutor.h"
 #include "RenderPassContext.h"
 #include "FrameTextureResolver.h"
+#include "Backend/DepthTexture.h"
 #include "Resource/RenderTargetTextureRegistry.h"
 
 #include <algorithm>
@@ -37,10 +38,13 @@ Result DescribeTexture(const GraphTextureBinding& texture, ImportedTextureDesc& 
 	const bool typelessDepthView =
 		native.Format == DXGI_FORMAT_R32_TYPELESS && texture.ViewFormat() == DXGI_FORMAT_D32_FLOAT;
 	const bool compatibleViewFormat = native.Format == texture.ViewFormat() || srgbBackBufferView || typelessDepthView;
+	const bool supportedDepthArray = typelessDepthView &&
+		std::holds_alternative<backend::DepthTexture*>(texture.owner) && !texture.rtv.ptr;
+	const bool supportedArraySize = native.DepthOrArraySize == 1 || supportedDepthArray;
 
 	if (native.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || native.Width == 0 || native.Height == 0 ||
 		native.Width > static_cast<UINT64>(D3D12_VIEWPORT_BOUNDS_MAX) ||
-		native.Height > static_cast<UINT>(D3D12_VIEWPORT_BOUNDS_MAX) || native.DepthOrArraySize != 1 ||
+		native.Height > static_cast<UINT>(D3D12_VIEWPORT_BOUNDS_MAX) || !supportedArraySize ||
 		native.MipLevels == 0 || native.SampleDesc.Count != 1 || native.SampleDesc.Quality != 0 ||
 		(texture.Rtv().ptr && !(native.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) ||
 		(texture.dsv.ptr && !(native.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) ||
@@ -81,6 +85,7 @@ Result DescribeTexture(const GraphTextureBinding& texture, ImportedTextureDesc& 
 	desc.width = static_cast<std::uint32_t>(native.Width);
 	desc.height = native.Height;
 	desc.mipLevels = native.MipLevels;
+	desc.arraySize = native.DepthOrArraySize;
 	desc.capabilities = TextureCapability::None;
 
 	// Add proper capabilities based on the available views of the texture.
@@ -313,7 +318,9 @@ Result GraphExecutor::Preflight(const CompiledPlan& plan, std::vector<StateCommi
 			pass.uses.size() == 1 &&
 			pass.uses.front().use.usage == TextureUsage::CopySource;
 
-		if (pass.colors.size() > 1 || (pass.colors.empty() && !pass.depth && !copy)) 
+		const bool hasDepth = pass.depth.has_value() || !pass.sequentialDepth.empty();
+		const bool hasAttachment = !pass.colors.empty() || hasDepth;
+		if (pass.colors.size() > 1 || (!hasAttachment && !copy))
 		{
 			return {false, "GraphExecutor: pass has no attachments or too many color attachments."};
 		}
@@ -408,8 +415,9 @@ Result GraphExecutor::Preflight(const CompiledPlan& plan, std::vector<StateCommi
 	// Check if the output layout of each pass matches the actual resource format and sample count.
 	for (const auto& pass : plan.passes)
 	{
+		const bool hasDepth = pass.depth.has_value() || !pass.sequentialDepth.empty();
 		if (pass.outputLayout.colorFormats.size() != pass.colors.size() ||
-			pass.outputLayout.depthFormat.has_value() != pass.depth.has_value())
+			pass.outputLayout.depthFormat.has_value() != hasDepth)
 		{
 			return {false, "GraphExecutor: OutputLayout attachment count mismatch"};
 		}
@@ -427,16 +435,26 @@ Result GraphExecutor::Preflight(const CompiledPlan& plan, std::vector<StateCommi
 			}
 		}
 
-		if (pass.depth)
+		const auto checkDepth = [&](GraphTextureHandle texture)
 		{
-			const auto* binding = FindBinding(pass.depth->texture);
-			const auto* imported = m_graph.FindTexture(pass.depth->texture);
+			const auto* binding = FindBinding(texture);
+			const auto* imported = m_graph.FindTexture(texture);
+			const bool available = binding && imported && binding->dsv.ptr;
+			const bool matchingSamples = imported && pass.outputLayout.sampleCount == imported->sampleCount &&
+				pass.outputLayout.sampleQuality == imported->sampleQuality;
+			return available && matchingSamples && *pass.outputLayout.depthFormat == imported->format;
+		};
 
-			if (!binding || !imported || !binding->dsv.ptr || *pass.outputLayout.depthFormat != imported->format ||
-				pass.outputLayout.sampleCount != imported->sampleCount ||
-				pass.outputLayout.sampleQuality != imported->sampleQuality)
+		if (pass.depth && !checkDepth(pass.depth->texture))
+		{
+			return {false, "GraphExecutor: OutputLayout Depth mismatch"};
+		}
+
+		for (GraphTextureHandle target : pass.sequentialDepth)
+		{
+			if (!checkDepth(target))
 			{
-				return {false, "GraphExecutor: OutputLayout Depth mismatch"};
+				return {false, "GraphExecutor: OutputLayout sequential Depth mismatch"};
 			}
 		}
 	}
@@ -627,6 +645,28 @@ Result GraphExecutor::Execute()
 				}
 			}
 
+			// The graph tracks the whole resource. Clearing all its slices makes
+			// the full-array ShaderRead valid even when only a subset receives draws.
+			for (GraphTextureHandle target : compiled.sequentialDepth)
+			{
+				const auto* binding = FindBinding(target);
+				const auto* depth = std::get_if<backend::DepthTexture*>(&binding->owner);
+				if (!depth || !*depth)
+				{
+					return fail({false, "Sequential depth output has no depth texture owner."});
+				}
+
+				const auto sliceCount = m_graph.FindTexture(target)->arraySize;
+				for (std::uint32_t slice = 0; slice < sliceCount; ++slice)
+				{
+					result = commands.ClearDepth((*depth)->Dsv(slice), 1.0f);
+					if (!result.IsSuccess())
+					{
+						return fail(std::move(result));
+					}
+				}
+			}
+
 			const GraphTextureBinding* copySource = nullptr;
 
 			if (compiled.uses.size() == 1 &&
@@ -636,7 +676,7 @@ Result GraphExecutor::Execute()
 			}
 
 			// Execute the callback for this pass with the render pass context.
-			RenderPassContext context(m_graph, compiled, &commands, copySource);
+			RenderPassContext context(m_graph, compiled, &commands, copySource, m_bindings);
 			result = source.m_execute(context);
 
 			if (!context.m_status.IsSuccess())

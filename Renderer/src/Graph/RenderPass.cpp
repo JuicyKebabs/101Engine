@@ -140,6 +140,28 @@ Result RenderPassBuilder::SetExecute(ExecuteCallback execute)
 	return {};
 }
 
+Result RenderPassBuilder::ClearedDepthOutput(GraphTextureHandle texture)
+{
+	if (m_consumed || !IsValid(texture))
+	{
+		return {false, "Builder: invalid sequential depth attachment."};
+	}
+
+	try
+	{
+		m_description.sequentialDepth.push_back(texture);
+		return {};
+	}
+	catch (const std::bad_alloc&)
+	{
+		return {false, "Builder: sequential depth allocation failed."};
+	}
+	catch (const std::length_error&)
+	{
+		return {false, "Builder: too many sequential depth outputs."};
+	}
+}
+
 Result RenderPassBuilder::CopyTextureSource(GraphTextureHandle texture)
 {
 	if (m_consumed)
@@ -195,8 +217,14 @@ Result RenderPassBuilder::Build(std::optional<RenderPass>& output)&&
 			return fail("Execute callback is empty.");
 		}
 
-		const bool hasAttachments =
-			!m_description.colors.empty() || m_description.depth.has_value();
+		const bool hasFixedAttachments = !m_description.colors.empty() || m_description.depth.has_value();
+		const bool hasSequentialDepth = !m_description.sequentialDepth.empty();
+		const bool hasAttachments = hasFixedAttachments || hasSequentialDepth;
+
+		if (hasFixedAttachments && hasSequentialDepth)
+		{
+			return fail("Sequential depth outputs require a depth-only pass.");
+		}
 
 		const bool isCopyPass =
 			!hasAttachments &&
@@ -295,6 +323,17 @@ Result RenderPassBuilder::Build(std::optional<RenderPass>& output)&&
 			textureUse.initializesContents = clear;
 
 			m_description.uses.push_back(std::move(textureUse));
+		}
+
+		// For sequential depth outputs, the pass will clear the depth texture on the first use
+		// and then use it as a depth attachment for subsequent uses.
+		for (GraphTextureHandle texture : m_description.sequentialDepth)
+		{
+			PassTextureUse textureUse;
+			textureUse.texture = texture;
+			textureUse.use.usage = TextureUsage::DepthAttachment;
+			textureUse.initializesContents = true;	// The first use of the sequential depth texture will clear it.
+			m_description.uses.push_back(textureUse);
 		}
 
 		if (m_description.depth)

@@ -12,15 +12,17 @@ public:
 		ID3D12Device* device,
 		UINT width,
 		UINT height,
-		bool allowSampling = false);
+		bool allowSampling = false,
+		UINT arraySize = 0);
+
 	ID3D12Resource* Resource() const noexcept
 	{
 		return m_resource.Get();
 	}
-	D3D12_CPU_DESCRIPTOR_HANDLE Dsv() const noexcept
-	{
-		return m_dsvHandle;
-	}
+
+	D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT slice = 0) const noexcept;
+	bool IsArray() const noexcept { return m_isArray; }
+
 	// A sampling descriptor exists only for explicitly shader-readable depth.
 	D3D12_CPU_DESCRIPTOR_HANDLE Srv() const noexcept { return m_srvHandle; }
 	bool AllowsSampling() const noexcept { return m_srvHandle.ptr != 0; }
@@ -33,7 +35,8 @@ private:
 	DescriptorHeap m_dsvHeap;
 	DescriptorHeap m_srvHeap;
 	D3D12_CPU_DESCRIPTOR_HANDLE m_srvHandle{};
-	D3D12_CPU_DESCRIPTOR_HANDLE m_dsvHandle{};
+	UINT m_sliceCount = 0;
+	bool m_isArray = false;
 };
 
 }
