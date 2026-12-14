@@ -1,5 +1,5 @@
 #include "EditorCore/EditorApplicationInstance.h"
-#include "Modules/SceneEditor/SceneEditorModule.h"
+#include "SceneEditorModule.h"
 #include "Engine/Core/Path/PathManager.h"
 #include "Engine/Core/Path/ExecutablePath.h"
 
@@ -41,7 +41,7 @@ int WINAPI WinMain(
 		launchInfo.windowTitle = L"101SceneEditor";
 		launchInfo.windowWidth = 1920;
 		launchInfo.windowHeight = 1080;
-		launchInfo.imguiSettings.layoutDataPath = "Saved/Editor/imgui.ini";
+		launchInfo.imguiSettings.layoutDataPath = "Editor/Modules/SceneEditor/saved/imgui.ini";
 		launchInfo.imguiSettings.fontConfig = {"C:/Windows/Fonts/Meiryo.ttc", 18.0f, 0};
 
 		editor::core::EditorApplicationInstance app(std::make_unique<SceneEditorModule>());

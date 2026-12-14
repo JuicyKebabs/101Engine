@@ -51,11 +51,11 @@ add_custom_command(TARGET RendererSandbox POST_BUILD
 if(BUILD_TESTING)
     add_executable(RendererMeshVariantTests
         tests/MeshVariantTests.cpp
-        "${CMAKE_SOURCE_DIR}/Editor/src/Rendering/EditorSelectionPassShaders.cpp")
+        "${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Rendering/EditorSelectionPassShaders.cpp")
     target_compile_definitions(RendererMeshVariantTests PRIVATE NOMINMAX)
     target_link_libraries(RendererMeshVariantTests PRIVATE 101RendererAssets)
     add_dependencies(RendererMeshVariantTests RendererSandbox)
     add_test(NAME Renderer.MeshVariants
         COMMAND RendererMeshVariantTests "$<TARGET_FILE_DIR:RendererSandbox>/shaders"
-            "${CMAKE_SOURCE_DIR}/Editor/shaders")
+            "${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/shaders")
 endif()

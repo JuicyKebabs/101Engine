@@ -1,5 +1,5 @@
 #include "../src/SkinningDemo.h"
-#include "../../Editor/src/Rendering/EditorSelectionPassShaders.h"
+#include "../../Editor/Modules/SceneEditor/src/Rendering/EditorSelectionPassShaders.h"
 #include "RendererAssets/ShaderVariantCompiler.h"
 
 #include <algorithm>

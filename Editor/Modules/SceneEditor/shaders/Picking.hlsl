@@ -1,4 +1,4 @@
-#include "../../Renderer/shaders/Common.hlsli"
+#include "../../../../Renderer/shaders/Common.hlsli"
 #include "EditorSelectionId.hlsli"
 
 cbuffer PickingParameters : register(b5)

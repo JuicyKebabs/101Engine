@@ -167,11 +167,11 @@ set_tests_properties(SceneManagerCandidateTests PROPERTIES
 
 add_executable(EditorCommandHistoryTests
     EditorCommandHistoryTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
 )
 
 target_include_directories(EditorCommandHistoryTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -182,11 +182,11 @@ set_tests_properties(EditorCommandHistoryTests PROPERTIES
 
 add_executable(GameCodeHotReloadConfigTests
     GameCodeHotReloadConfigTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Tools/GameCodeHotReloadConfig.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Tools/GameCodeHotReloadConfig.cpp
 )
 
 target_include_directories(GameCodeHotReloadConfigTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
 )
 
 add_test(NAME GameCodeHotReloadConfigTests COMMAND GameCodeHotReloadConfigTests)
@@ -196,17 +196,17 @@ set_tests_properties(GameCodeHotReloadConfigTests PROPERTIES
 
 add_executable(EditorDocumentTests
     EditorDocumentTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Core/CanvasEditContext.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorCameraController.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorSelection.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewCamera.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewportContext.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Document/EditorDocumentManager.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/EditorDocumentWorkflow.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Document/IEditorDocument.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Document/SceneEditorDocument.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/UI/DocumentTabBar.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/CanvasEditContext.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorCameraController.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorSelection.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewCamera.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewportContext.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/EditorDocumentManager.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/EditorDocumentWorkflow.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/IEditorDocument.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/SceneEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/DocumentTabBar.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_draw.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_tables.cpp
@@ -214,7 +214,7 @@ add_executable(EditorDocumentTests
 )
 
 target_include_directories(EditorDocumentTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -227,12 +227,12 @@ set_tests_properties(EditorDocumentTests PROPERTIES
 
 add_executable(CreateActorCommandTests
     CreateActorCommandTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/CreateActorCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/CreateActorCommand.cpp
 )
 
 target_include_directories(CreateActorCommandTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -245,12 +245,12 @@ set_tests_properties(CreateActorCommandTests PROPERTIES
 
 add_executable(RenameActorCommandTests
     RenameActorCommandTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/RenameActorCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/RenameActorCommand.cpp
 )
 
 target_include_directories(RenameActorCommandTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -263,12 +263,12 @@ set_tests_properties(RenameActorCommandTests PROPERTIES
 
 add_executable(ActorTagEditingTests
 	ActorTagEditingTests.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/ChangeActorTagCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/ChangeActorTagCommand.cpp
 )
 
 target_include_directories(ActorTagEditingTests PRIVATE
-	${CMAKE_SOURCE_DIR}/Editor/src
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
 	${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -368,12 +368,12 @@ set_tests_properties(CameraActorReferenceTests PROPERTIES
 
 add_executable(DeleteActorCommandTests
     DeleteActorCommandTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/DeleteActorCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/DeleteActorCommand.cpp
 )
 
 target_include_directories(DeleteActorCommandTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -401,12 +401,12 @@ set_tests_properties(TransformSubtreeSnapshotTests PROPERTIES
 
 add_executable(ReparentActorCommandTests
     ReparentActorCommandTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/ReparentActorCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/ReparentActorCommand.cpp
 )
 
 target_include_directories(ReparentActorCommandTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -464,13 +464,13 @@ set_tests_properties(ComponentImmediateMutationTests PROPERTIES
 
 add_executable(ComponentCommandTests
     ComponentCommandTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/AddComponentCommand.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/RemoveComponentCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/AddComponentCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/RemoveComponentCommand.cpp
 )
 
 target_include_directories(ComponentCommandTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -483,12 +483,12 @@ set_tests_properties(ComponentCommandTests PROPERTIES
 
 add_executable(TransformEditCommandTests
     TransformEditCommandTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/TransformEditCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/TransformEditCommand.cpp
 )
 
 target_include_directories(TransformEditCommandTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -501,12 +501,12 @@ set_tests_properties(TransformEditCommandTests PROPERTIES
 
 add_executable(RectTransformEditCommandTests
     RectTransformEditCommandTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/RectTransformEditCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/RectTransformEditCommand.cpp
 )
 
 target_include_directories(RectTransformEditCommandTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -519,11 +519,11 @@ set_tests_properties(RectTransformEditCommandTests PROPERTIES
 
 add_executable(SceneClonerTests
     SceneClonerTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Scene/SceneCloner.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Scene/SceneCloner.cpp
 )
 
 target_include_directories(SceneClonerTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -536,11 +536,11 @@ set_tests_properties(SceneClonerTests PROPERTIES
 
 add_executable(ActorImprintScenePersistenceTests
     ActorImprintScenePersistenceTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Scene/SceneCloner.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Scene/SceneCloner.cpp
 )
 
 target_include_directories(ActorImprintScenePersistenceTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -568,12 +568,12 @@ set_tests_properties(SceneEditorUpdateTests PROPERTIES
 
 add_executable(EditorCameraControllerTests
     EditorCameraControllerTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorCameraController.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewCamera.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorCameraController.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewCamera.cpp
 )
 
 target_include_directories(EditorCameraControllerTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 
@@ -586,16 +586,16 @@ set_tests_properties(EditorCameraControllerTests PROPERTIES
 
 add_executable(SpotLightOverlayTests
     SpotLightOverlayTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/UI/SpotLightOverlay.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/SpotLightOverlay.cpp
 )
 
-target_include_directories(SpotLightOverlayTests PRIVATE ${CMAKE_SOURCE_DIR}/Editor/src)
+target_include_directories(SpotLightOverlayTests PRIVATE ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src)
 target_link_libraries(SpotLightOverlayTests PRIVATE 101Framework)
 add_test(NAME SpotLightOverlayTests COMMAND SpotLightOverlayTests)
 
 add_executable(ReflectionInspectorTests
     ReflectionInspectorTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/UI/Inspector/ReflectionInspector.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/Inspector/ReflectionInspector.cpp
     ${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui.cpp
     ${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_draw.cpp
     ${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_tables.cpp
@@ -603,7 +603,7 @@ add_executable(ReflectionInspectorTests
     ${CMAKE_SOURCE_DIR}/third_party/ImGui/misc/cpp/imgui_stdlib.cpp
 )
 target_include_directories(ReflectionInspectorTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 target_link_libraries(ReflectionInspectorTests PRIVATE 101Framework)
@@ -612,12 +612,12 @@ set_tests_properties(ReflectionInspectorTests PROPERTIES WORKING_DIRECTORY ${CMA
 
 add_executable(ComponentPropertyEditCommandTests
     ComponentPropertyEditCommandTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Tools/BehaviorTemplateGenerator.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/ComponentPropertyEditCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Tools/BehaviorTemplateGenerator.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/ComponentPropertyEditCommand.cpp
 )
 target_include_directories(ComponentPropertyEditCommandTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/Editor/src
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
     ${CMAKE_SOURCE_DIR}/Framework/src
 )
 target_link_libraries(ComponentPropertyEditCommandTests PRIVATE 101Framework)
@@ -656,15 +656,15 @@ set_tests_properties(ActorImprintMaterializationTests PROPERTIES WORKING_DIRECTO
 
 add_executable(ActorImprintStructuralMutationTests
     ActorImprintStructuralMutationTests.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/CreateActorCommand.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/DeleteActorCommand.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/DeleteActorImprintInstanceCommand.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/AddComponentCommand.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/RemoveComponentCommand.cpp
-    ${CMAKE_SOURCE_DIR}/Editor/src/Command/ReparentActorCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/CreateActorCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/DeleteActorCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/DeleteActorImprintInstanceCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/AddComponentCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/RemoveComponentCommand.cpp
+    ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/ReparentActorCommand.cpp
 )
-target_include_directories(ActorImprintStructuralMutationTests PRIVATE ${CMAKE_SOURCE_DIR}/Framework/src ${CMAKE_SOURCE_DIR}/Editor/src)
+target_include_directories(ActorImprintStructuralMutationTests PRIVATE ${CMAKE_SOURCE_DIR}/Framework/src ${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src)
 target_link_libraries(ActorImprintStructuralMutationTests PRIVATE 101Framework)
 add_test(NAME ActorImprintStructuralMutationTests COMMAND ActorImprintStructuralMutationTests)
 set_tests_properties(ActorImprintStructuralMutationTests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
@@ -689,32 +689,32 @@ set_tests_properties(ActorImprintReloadTests PROPERTIES WORKING_DIRECTORY ${CMAK
 
 add_executable(ActorImprintEditingTests
 	ActorImprintEditingTests.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingObjectMap.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingSnapshot.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/AddComponentCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/ChangeActorTagCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/ComponentPropertyEditCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/CreateActorCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/DeleteActorCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/RemoveComponentCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/ReparentActorCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/RenameActorCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/CanvasEditContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/AtomicFileReplacement.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorCameraController.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorSelection.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewCamera.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewportContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/ActorImprintEditorDocument.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/EditorDocumentManager.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/IEditorDocument.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Tag/TagManagementWorkflow.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingObjectMap.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingSnapshot.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/AddComponentCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/ChangeActorTagCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/ComponentPropertyEditCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/CreateActorCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/DeleteActorCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/RemoveComponentCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/ReparentActorCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/RenameActorCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/CanvasEditContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/AtomicFileReplacement.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorCameraController.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorSelection.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewCamera.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewportContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/ActorImprintEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/EditorDocumentManager.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/IEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Tag/TagManagementWorkflow.cpp
 )
 target_include_directories(ActorImprintEditingTests PRIVATE
-	${CMAKE_SOURCE_DIR}/Editor/src
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
 	${CMAKE_SOURCE_DIR}/Framework/src
 )
 target_link_libraries(ActorImprintEditingTests PRIVATE 101Framework)
@@ -723,28 +723,28 @@ set_tests_properties(ActorImprintEditingTests PROPERTIES WORKING_DIRECTORY ${CMA
 
 add_executable(ActorImprintWorkflowTests
 	ActorImprintWorkflowTests.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintAssetWorkflow.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingObjectMap.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingSnapshot.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/InstantiateActorImprintCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/DeleteActorImprintInstanceCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/AssetCreationPath.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/AtomicFileReplacement.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/CanvasEditContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorCameraController.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorSelection.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewCamera.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewportContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/ActorImprintEditorDocument.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/EditorDocumentManager.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/IEditorDocument.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/UI/AssetBrowserPanel.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/UI/Inspector/AssetPicker.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/UI/EditorUI.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/UI/HierarchyPanel.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintAssetWorkflow.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingObjectMap.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingSnapshot.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/InstantiateActorImprintCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/DeleteActorImprintInstanceCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/AssetCreationPath.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/AtomicFileReplacement.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/CanvasEditContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorCameraController.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorSelection.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewCamera.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewportContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/ActorImprintEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/EditorDocumentManager.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/IEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/AssetBrowserPanel.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/Inspector/AssetPicker.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/EditorUI.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/HierarchyPanel.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_draw.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_tables.cpp
@@ -752,7 +752,7 @@ add_executable(ActorImprintWorkflowTests
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/misc/cpp/imgui_stdlib.cpp
 )
 target_include_directories(ActorImprintWorkflowTests PRIVATE
-	${CMAKE_SOURCE_DIR}/Editor/src
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
 	${CMAKE_SOURCE_DIR}/Framework/src
 )
 target_link_libraries(ActorImprintWorkflowTests PRIVATE 101EditorCore 101Framework)
@@ -761,31 +761,31 @@ set_tests_properties(ActorImprintWorkflowTests PROPERTIES WORKING_DIRECTORY ${CM
 
 add_executable(ActorImprintEndToEndTests
 	ActorImprintEndToEndTests.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintAssetWorkflow.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingObjectMap.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/ActorImprint/ActorImprintEditingSnapshot.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/AddComponentCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/ComponentPropertyEditCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/CreateActorCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/EditorCommandHistory.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/InstantiateActorImprintCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Command/RenameActorCommand.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/AssetCreationPath.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/AtomicFileReplacement.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/CanvasEditContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorCameraController.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorSelection.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewCamera.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/EditorViewportContext.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/ActorImprintEditorDocument.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/EditorDocumentManager.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/IEditorDocument.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Document/SceneEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintAssetWorkflow.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingObjectMap.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/ActorImprint/ActorImprintEditingSnapshot.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/AddComponentCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/ComponentPropertyEditCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/CreateActorCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/EditorCommandHistory.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/InstantiateActorImprintCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Command/RenameActorCommand.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/AssetCreationPath.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/AtomicFileReplacement.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/CanvasEditContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorCameraController.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorSelection.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewCamera.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/EditorViewportContext.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/ActorImprintEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/EditorDocumentManager.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/IEditorDocument.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/SceneEditorDocument.cpp
 )
 target_include_directories(ActorImprintEndToEndTests PRIVATE
-	${CMAKE_SOURCE_DIR}/Editor/src
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
 	${CMAKE_SOURCE_DIR}/Framework/src
 )
 target_link_libraries(ActorImprintEndToEndTests PRIVATE 101Framework)
@@ -794,12 +794,12 @@ set_tests_properties(ActorImprintEndToEndTests PROPERTIES WORKING_DIRECTORY ${CM
 
 add_executable(SceneAssetTests
 	SceneAssetTests.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/AssetCreationPath.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Core/AssetFileWorkflow.cpp
-	${CMAKE_SOURCE_DIR}/Editor/src/Scene/SceneAssetWorkflow.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/AssetCreationPath.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Core/AssetFileWorkflow.cpp
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Scene/SceneAssetWorkflow.cpp
 )
 target_include_directories(SceneAssetTests PRIVATE
-	${CMAKE_SOURCE_DIR}/Editor/src
+	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src
 	${CMAKE_SOURCE_DIR}/Framework/src
 )
 target_link_libraries(SceneAssetTests PRIVATE 101Framework)
