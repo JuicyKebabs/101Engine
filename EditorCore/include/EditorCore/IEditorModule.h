@@ -1,7 +1,10 @@
 #pragma once
 
 #include "Renderer/FrameRenderData.h"
-#include "Renderer/Result.h"
+#include "Renderer/RenderResult.h"
+#include "EditorContext.h"
+
+#include <Windows.h>
 
 //-----------------------------------------------------
 // IEditorModule
@@ -21,6 +24,8 @@ public:
 	virtual void DrawUI() = 0;
 	virtual void Finalize() = 0;
 
+	// Create the FrameRenderData for the current frame.
+	// The editor module can append its own rendering data to the frame.
 	virtual rendering::Result AppendRenderData(rendering::FrameRenderData& frame) = 0;
 
 	virtual void OnFrameRendered(const rendering::RenderResult&) {}

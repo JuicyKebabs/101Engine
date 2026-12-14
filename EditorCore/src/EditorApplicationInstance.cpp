@@ -14,7 +14,7 @@
 #include "Renderer/Win32WindowOutputDesc.h"
 #include "RendererAssets/ShaderVariantCompiler.h"
 #include "Rendering/EditorImGuiAdapter.h"
-#include "UI/EditorTheme.h"
+#include "EditorCore/EditorTheme.h"
 #include "backends/imgui_impl_win32.h"
 
 #include <cstdlib>
@@ -28,6 +28,8 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT mes
 namespace editor::core
 {
 
+// Internal state of the EditorApplicationInstance.
+// Pimple idiom to hide implementation details from the header file.
 struct EditorApplicationInstance::State
 {
 	// Rendering.
@@ -45,7 +47,7 @@ struct EditorApplicationInstance::State
 	// ImGui.
 	std::string imguiIniPath;
 	bool imguiWin32Initialized = false;
-	std::unique_ptr<rendering::editor::EditorImGuiAdapter> imguiAdapter;
+	std::unique_ptr<ui::EditorImGuiAdapter> imguiAdapter;
 
 	// Flags.
 	bool timerPeriodActive = false;
@@ -238,6 +240,16 @@ bool EditorApplicationInstance::Initialize(const EditorLaunchInfo& launchInfo)
 	state.windowOutput = output.handle;
 
 	//-----------------------------------------------------------------------
+	// Initialize the RenderAssetResources.
+	//-----------------------------------------------------------------------
+	state.renderAssets = std::make_unique<RenderAssetResources>();
+
+	if (!state.renderAssets->Initialize(*state.renderer, shaderDir))
+	{
+		return false;
+	}
+
+	//-----------------------------------------------------------------------
 	// Initialize the AssetManager.
 	//-----------------------------------------------------------------------
 	state.assets = std::make_unique<AssetManager>();
@@ -271,7 +283,7 @@ bool EditorApplicationInstance::Initialize(const EditorLaunchInfo& launchInfo)
 	//-----------------------------------------------------------------------
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
-	EditorTheme::ApplyStyle();
+	theme::ApplyStyle();
 
 	auto& io = ImGui::GetIO();
 	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
@@ -289,7 +301,7 @@ bool EditorApplicationInstance::Initialize(const EditorLaunchInfo& launchInfo)
 	state.imguiIniPath = StringEncoding::WideToUtf8(iniPath.wstring());
 	io.IniFilename = state.imguiIniPath.empty() ? nullptr : state.imguiIniPath.c_str();
 
-	EditorTheme::LoadFont(io, launchInfo.imguiSettings.fontConfig);
+	theme::LoadFont(io, launchInfo.imguiSettings.fontConfig);
 
 	state.imguiWin32Initialized = ImGui_ImplWin32_Init(state.window.GetHandle());
 	if (!state.imguiWin32Initialized)
@@ -301,7 +313,7 @@ bool EditorApplicationInstance::Initialize(const EditorLaunchInfo& launchInfo)
 	io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
 	io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
 
-	state.imguiAdapter = std::make_unique<rendering::editor::EditorImGuiAdapter>(*state.renderer);
+	state.imguiAdapter = std::make_unique<ui::EditorImGuiAdapter>(*state.renderer);
 	
 	if (!CheckRenderingResult(state.imguiAdapter->Initialize(shaderDir)))
 	{
@@ -338,9 +350,11 @@ void EditorApplicationInstance::Tick(float deltaTime)
 {
 	auto& state = *m_state;
 
+	//--------------------------------------------------------------------
+	// Consume the window resize request if there is one.
+	//--------------------------------------------------------------------
 	Window::Size requestedSize{};
 
-	// Consume the window resize request if there is one.
 	if (state.window.GetResizeRequest(requestedSize))
 	{
 		const auto resized =
@@ -363,6 +377,9 @@ void EditorApplicationInstance::Tick(float deltaTime)
 	auto& input = InputManager::GetInstance();
 	input.Update();
 
+	//--------------------------------------------------------------------
+	// Editor module update and UI rendering.
+	//--------------------------------------------------------------------
 	m_editorModule->Update(deltaTime);
 	
 	if (!state.renderingStopped)
@@ -378,9 +395,15 @@ void EditorApplicationInstance::Tick(float deltaTime)
 
 	ImGui::Render();
 
+	//--------------------------------------------------------------------
+	// Prepare the FrameRenderData for the renderer.
+	//--------------------------------------------------------------------
 	rendering::FrameRenderData frame;
+
+	// Set the frame time in seconds for the renderer.
 	frame.time = static_cast<float>(timeGetTime()) / 1000.0f;
 
+	// Append the editor module's rendering data to the frame.
 	const auto sceneResult = m_editorModule->AppendRenderData(frame);
 
 	if (!CheckRenderingResult(sceneResult) || state.renderingStopped)
@@ -388,12 +411,14 @@ void EditorApplicationInstance::Tick(float deltaTime)
 		return;
 	}
 
+	//Prepare the UI overlay view for the renderer.
 	rendering::RenderView uiView;
 	uiView.id = 100;
-	uiView.output = state.windowOutput;
-	uiView.kind = rendering::ViewKind::Overlay;
+	uiView.output = state.windowOutput;			// Out put to the window.
+	uiView.kind = rendering::ViewKind::Overlay;	// As an overlay.
 	frame.views.push_back(uiView);
 
+	// Append the ImGui draw data to the frame for rendering.
 	const auto uiAppended = state.imguiAdapter->Append(*ImGui::GetDrawData(), uiView.id, frame);
 
 	if (!CheckRenderingResult(uiAppended))
@@ -401,6 +426,10 @@ void EditorApplicationInstance::Tick(float deltaTime)
 		return;
 	}
 
+	//--------------------------------------------------------------------
+	// Submit the frame render data to the renderer and render the frame.
+	//--------------------------------------------------------------------
+	// Submit the frame render data to the renderer for processing.
 	const auto submission = state.renderer->SubmitFrameRenderData(std::move(frame));
 
 	if (!CheckRenderingResult(submission))
@@ -411,13 +440,17 @@ void EditorApplicationInstance::Tick(float deltaTime)
 
 		return;
 	}
-
+	
+	// Render the frame.
 	const auto result = state.renderer->Render();
 	const bool rendered = CheckRenderingResult(result.status);
+
+	// Notify the editor module about the rendering result.
 	m_editorModule->OnFrameRendered(result);
 
 	if (rendered)
 	{
+		// Log any diagnostics from the rendering result.
 		for (const auto& diagnostic : result.diagnostics)
 		{
 			DBG("Editor draw: %s", diagnostic.message.c_str());

@@ -8,6 +8,13 @@
 
 #include <memory>
 
+//---------------------------------------------------------------------------------------------
+// EditorApplicationInstance class
+// Common entry point for all editor modules.
+// Process the unique module implementation in the main loop and handle window messages.
+// This considering the every editor module is driven on the 101Engine framework and Renderer.
+//---------------------------------------------------------------------------------------------
+
 namespace editor::core
 {
 
@@ -20,8 +27,7 @@ public:
 	int Run(const EditorLaunchInfo& launchInfo);
 
 private:
-	EditorContext m_editorContext;
-	std::unique_ptr<IEditorModule> m_editorModule;
+	std::unique_ptr<IEditorModule> m_editorModule;	// This has the concrete implementation of the editor.
 	ExecutionSettings m_settings;
 
 	struct State;

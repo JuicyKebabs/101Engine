@@ -1,5 +1,8 @@
 # Engine services and CPU scene/asset ownership. GPU objects live in 101Renderer.
-file(GLOB_RECURSE FRAMEWORK_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+file(GLOB_RECURSE FRAMEWORK_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+)
 
 add_library(101Framework SHARED ${FRAMEWORK_SOURCES})
 

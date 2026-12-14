@@ -1,7 +1,7 @@
 #include "Engine/Graphics/RenderingConversions.h"
 #include "UI/EditorUI.h"
 #include <cfloat>
-#include "UI/EditorTheme.h"
+#include "EditorCore/EditorTheme.h"
 #include "imgui.h"
 #include "Engine/Resource/AssetManager.h"
 #include "UI/Inspector/AssetPicker.h"
@@ -67,7 +67,7 @@ bool EditorUI::BeginPropertyGrid(std::string_view id)
 	ImGui::TableSetupColumn(
 		"Property", 
 		ImGuiTableColumnFlags_WidthFixed, 
-		EditorTheme::Metrics::PropertyLabelWidth
+		editor::theme::metrics::PropertyLabelWidth
 	);
 
 	// The second column will stretch to fill the remaining space

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "imgui.h"
-#include "UI/EditorTheme.h"
+#include "EditorCore/EditorTheme.h"
 
 #include <string>
 #include <cstdint>
@@ -14,10 +14,12 @@
 namespace editor::core
 {
 
+// Settings for the ImGui context used
+// by the editor application instance.
 struct ImGuiSettings
 {
-	std::string layoutDataPath;
-	EditorFontConfig fontConfig;
+	std::string layoutDataPath;					// Where the .ini file for ImGui layout data is stored.
+	editor::theme::EditorFontConfig fontConfig;	// Font configuration for ImGui.
 };
 
 

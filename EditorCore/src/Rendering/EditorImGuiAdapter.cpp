@@ -1,6 +1,6 @@
 #include "EditorImGuiAdapter.h"
 #include "Engine/Graphics/RenderingConversions.h"
-#include "EditorShaderLoader.h"
+#include "EditorCore/EditorShaderLoader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,15 +8,15 @@
 #include <limits>
 #include <stdexcept>
 
-namespace rendering::editor
+namespace editor::ui
 {
 
 namespace
 {
 
-Result AdapterFailure(const std::string& message)
+rendering::Result AdapterFailure(const std::string& message)
 {
-	Result failure;
+	rendering::Result failure;
 	failure.succeeded = false;
 	failure.message = "EditorImGuiAdapter: " + message;
 	return failure;
@@ -24,9 +24,9 @@ Result AdapterFailure(const std::string& message)
 
 }
 
-Result EditorImGuiAdapter::Initialize(const std::filesystem::path& shaderDirectory)
+rendering::Result EditorImGuiAdapter::Initialize(const std::filesystem::path& shaderDirectory)
 {
-	auto result = LoadAndRegisterShader(m_renderer, shaderDirectory, "EditorVS.cso", ShaderStage::Vertex);
+	auto result = LoadAndRegisterShader(m_renderer, shaderDirectory, "EditorVS.cso", rendering::ShaderStage::Vertex);
 	
 	if (!result.result.IsSuccess())
 	{
@@ -35,7 +35,7 @@ Result EditorImGuiAdapter::Initialize(const std::filesystem::path& shaderDirecto
 	
 	m_vertexShader = result.handle;
 
-	auto pixelResult = LoadAndRegisterShader(m_renderer, shaderDirectory, "EditorPS.cso", ShaderStage::Pixel);
+	auto pixelResult = LoadAndRegisterShader(m_renderer, shaderDirectory, "EditorPS.cso", rendering::ShaderStage::Pixel);
 
 	if (!pixelResult.result.IsSuccess())
 	{
@@ -44,12 +44,12 @@ Result EditorImGuiAdapter::Initialize(const std::filesystem::path& shaderDirecto
 
 	m_pixelShader = pixelResult.handle;
 
-	PipelineDesc pipelineDescription;
+	rendering::PipelineDesc pipelineDescription;
 	pipelineDescription.vertexShader = m_vertexShader;
 	pipelineDescription.pixelShader = m_pixelShader;
-	pipelineDescription.blend = BlendMode::Alpha;
-	pipelineDescription.depth = DepthMode::Disabled;
-	pipelineDescription.cull = CullMode::None;
+	pipelineDescription.blend = rendering::BlendMode::Alpha;
+	pipelineDescription.depth = rendering::DepthMode::Disabled;
+	pipelineDescription.cull = rendering::CullMode::None;
 
 	const auto pipeline = m_renderer.RegisterPipeline(pipelineDescription);
 
@@ -65,9 +65,9 @@ Result EditorImGuiAdapter::Initialize(const std::filesystem::path& shaderDirecto
 // Allocate ownership bookkeeping and Material input before registering the owned Material.
 // If a later CPU map allocation threw after registration, the adapter could lose the handle to destroy.
 // The identifier is published only after registration succeeds; external Scene outputs remain borrowed.
-Result EditorImGuiAdapter::AddImage(
-	MaterialValue source,			// TextureHandle or RenderTargetTextureHandle, depending on the overload
-	TextureHandle uploadedTexture,
+rendering::Result EditorImGuiAdapter::AddImage(
+	rendering::MaterialValue source,			// TextureHandle or RenderTargetTextureHandle, depending on the overload
+	rendering::TextureHandle uploadedTexture,
 	bool ownsTexture,
 	ImTextureID& identifier)
 {
@@ -77,7 +77,7 @@ Result EditorImGuiAdapter::AddImage(
 	}
 
 	auto preparedImage = m_images.end();
-	MaterialDesc description;
+	rendering::MaterialDesc description;
 
 	try
 	{
@@ -93,7 +93,7 @@ Result EditorImGuiAdapter::AddImage(
 		preparedImage = inserted.first;
 
 		// Create a MaterialParameter for the Texture input.
-		MaterialParameter parameter;
+		rendering::MaterialParameter parameter;
 		parameter.name = "Image";
 		parameter.value = std::move(source);
 
@@ -140,7 +140,7 @@ Result EditorImGuiAdapter::AddImage(
 	return {};
 }
 
-Result EditorImGuiAdapter::RegisterImage(TextureHandle texture, ImTextureID& identifier)
+rendering::Result EditorImGuiAdapter::RegisterImage(rendering::TextureHandle texture, ImTextureID& identifier)
 {
 	return AddImage(
 		texture,
@@ -149,9 +149,9 @@ Result EditorImGuiAdapter::RegisterImage(TextureHandle texture, ImTextureID& ide
 		identifier);
 }
 
-Result EditorImGuiAdapter::RegisterImage(RenderTargetTextureHandle texture, ImTextureID& identifier)
+rendering::Result EditorImGuiAdapter::RegisterImage(rendering::RenderTargetTextureHandle texture, ImTextureID& identifier)
 {
-	TextureHandle unusedUploadedTexture;
+	rendering::TextureHandle unusedUploadedTexture;
 	return AddImage(
 		texture,
 		unusedUploadedTexture,
@@ -159,7 +159,7 @@ Result EditorImGuiAdapter::RegisterImage(RenderTargetTextureHandle texture, ImTe
 		identifier);
 }
 
-Result EditorImGuiAdapter::CopyTexturePixels(const ImTextureData& texture, std::vector<std::byte>& pixels) const
+rendering::Result EditorImGuiAdapter::CopyTexturePixels(const ImTextureData& texture, std::vector<std::byte>& pixels) const
 {
 	if (!texture.Pixels || texture.Width <= 0 || texture.Height <= 0)
 	{
@@ -201,7 +201,7 @@ Result EditorImGuiAdapter::CopyTexturePixels(const ImTextureData& texture, std::
 // Translate ImGui Create/Update/Destroy requests into ordinary CPU Texture APIs.
 // OK acknowledges CPU acceptance, not GPU completion. Update keeps the image ID and Texture handle.
 // Destroy applies only to adapter-owned images, never borrowed Scene outputs.
-Result EditorImGuiAdapter::ProcessTexture(ImTextureData& texture)
+rendering::Result EditorImGuiAdapter::ProcessTexture(ImTextureData& texture)
 {
 	if (texture.Status == ImTextureStatus_OK || texture.Status == ImTextureStatus_Destroyed)
 	{
@@ -217,7 +217,7 @@ Result EditorImGuiAdapter::ProcessTexture(ImTextureData& texture)
 			return AdapterFailure("destroy request does not identify an owned texture");
 		}
 
-		Result result = m_renderer.DestroyMaterial(found->second.material);
+		rendering::Result result = m_renderer.DestroyMaterial(found->second.material);
 
 		if (!result.IsSuccess())
 		{
@@ -239,21 +239,21 @@ Result EditorImGuiAdapter::ProcessTexture(ImTextureData& texture)
 	}
 
 	std::vector<std::byte> pixels;
-	Result result = CopyTexturePixels(texture, pixels);
+	rendering::Result result = CopyTexturePixels(texture, pixels);
 
 	if (!result.IsSuccess())
 	{
 		return result;
 	}
 
-	TextureMipDesc mip;
+	rendering::TextureMipDesc mip;
 	mip.pixels = pixels;
 	mip.rowPitch = static_cast<std::size_t>(texture.Width) * 4;
 
-	TextureDesc description;
+	rendering::TextureDesc description;
 	description.width = static_cast<std::uint32_t>(texture.Width);
 	description.height = static_cast<std::uint32_t>(texture.Height);
-	description.mips = std::span<const TextureMipDesc>(&mip, 1);
+	description.mips = std::span<const rendering::TextureMipDesc>(&mip, 1);
 
 	if (texture.Status == ImTextureStatus_WantCreate)
 	{
@@ -273,7 +273,7 @@ Result EditorImGuiAdapter::ProcessTexture(ImTextureData& texture)
 
 		if (!result.IsSuccess())
 		{
-			const Result cleanup = m_renderer.DestroyTexture(registered.handle);
+			const rendering::Result cleanup = m_renderer.DestroyTexture(registered.handle);
 			(void)cleanup;
 			return result;
 		}
@@ -310,7 +310,7 @@ Result EditorImGuiAdapter::ProcessTexture(ImTextureData& texture)
 // Convert positions/UV/color and widen indices once per DrawList, sharing one Geometry across Commands.
 // UpdateGeometry copies the arrays before ImGui can reuse them in its next frame.
 // Prepare a handle slot before registration so allocation failure cannot leave an untracked Geometry.
-Result EditorImGuiAdapter::StoreDrawList(
+rendering::Result EditorImGuiAdapter::StoreDrawList(
 	const ImDrawList& drawList,
 	const ImDrawData& drawData,
 	std::size_t listIndex)
@@ -338,12 +338,12 @@ Result EditorImGuiAdapter::StoreDrawList(
 	//----------------------------------------------------------------------------------------------
 	// Convert ImGui vertex positions, UVs, and colors into the MeshVertex format for the Renderer.
 	//----------------------------------------------------------------------------------------------
-	std::vector<MeshVertex> vertices;
+	std::vector<rendering::MeshVertex> vertices;
 	vertices.reserve(static_cast<std::size_t>(drawList.VtxBuffer.Size));
 
 	for (const auto& source : drawList.VtxBuffer)
 	{
-		MeshVertex vertex;
+		rendering::MeshVertex vertex;
 
 		// Converting ImGui's coordinate system to the NDC (normalized device coordinates) used by the Renderer.
 		vertex.position.x = (source.pos.x - drawData.DisplayPos.x) * 2 / drawData.DisplaySize.x - 1;
@@ -377,11 +377,11 @@ Result EditorImGuiAdapter::StoreDrawList(
 	//----------------------------------------------------------------------------------------------
 	// Prepare a GeometryDesc and register or update the Geometry resource with the Renderer.
 	//----------------------------------------------------------------------------------------------
-	GeometryDesc description;
+	rendering::GeometryDesc description;
 	description.vertices = vertices;
 	description.indices = indices;
 
-	if (m_geometries[listIndex] != GeometryHandle{})
+	if (m_geometries[listIndex] != rendering::GeometryHandle{})
 	{
 		return m_renderer.UpdateGeometry(m_geometries[listIndex], description);
 	}
@@ -402,7 +402,7 @@ Result EditorImGuiAdapter::StoreDrawList(
 // Resource updates accepted earlier in this call are not transactionally rolled back with the Object list.
 // DisplayPos and FramebufferScale belong to this client adapter, not the Renderer core.
 // Reject separate OS Viewports and arbitrary callbacks instead of hiding undeclared GPU work.
-Result EditorImGuiAdapter::Append(const ImDrawData& drawData, ViewId view, FrameRenderData& frame)
+rendering::Result EditorImGuiAdapter::Append(const ImDrawData& drawData, rendering::ViewId view, rendering::FrameRenderData& frame)
 {
 	//--------------------------------------------------------------------
 	// Validation of ImGui draw data and adapter state before processing.
@@ -455,7 +455,7 @@ Result EditorImGuiAdapter::Append(const ImDrawData& drawData, ViewId view, Frame
 	{
 		for (auto* texture : *drawData.Textures)
 		{
-			Result result = ProcessTexture(*texture);
+			rendering::Result result = ProcessTexture(*texture);
 
 			if (!result.IsSuccess())
 			{
@@ -467,7 +467,7 @@ Result EditorImGuiAdapter::Append(const ImDrawData& drawData, ViewId view, Frame
 	//----------------------------------------------------------------------------------------------
 	// Convert ImGui DrawLists into RenderObjects for the Renderer.
 	//----------------------------------------------------------------------------------------------
-	std::vector<RenderObject> objects;
+	std::vector<rendering::RenderObject> objects;
 
 	for (int listIndex = 0; listIndex < drawData.CmdListsCount; ++listIndex)
 	{
@@ -492,7 +492,7 @@ Result EditorImGuiAdapter::Append(const ImDrawData& drawData, ViewId view, Frame
 		}
 
 		// Store the DrawList's vertex and index data in a Geometry resource for the Renderer.
-		Result result = StoreDrawList(drawList, drawData, static_cast<std::size_t>(listIndex));
+		rendering::Result result = StoreDrawList(drawList, drawData, static_cast<std::size_t>(listIndex));
 
 		if (!result.IsSuccess())
 		{
@@ -546,7 +546,7 @@ Result EditorImGuiAdapter::Append(const ImDrawData& drawData, ViewId view, Frame
 			const float clipBottom = (command.ClipRect.w - drawData.DisplayPos.y) * drawData.FramebufferScale.y;
 
 			// Clamp the clip rectangle to the framebuffer dimensions.
-			ScissorRect scissor;
+			rendering::ScissorRect scissor;
 			scissor.left = static_cast<std::int32_t>(std::floor(std::clamp(clipLeft, 0.0f, framebufferWidth)));
 			scissor.top = static_cast<std::int32_t>(std::floor(std::clamp(clipTop, 0.0f, framebufferHeight)));
 			scissor.right = static_cast<std::int32_t>(std::ceil(std::clamp(clipRight, 0.0f, framebufferWidth)));
@@ -558,7 +558,7 @@ Result EditorImGuiAdapter::Append(const ImDrawData& drawData, ViewId view, Frame
 			}
 
 			// Create a RenderObject for this draw command, referencing the stored Geometry and Material.
-			RenderObject object;
+			rendering::RenderObject object;
 			object.geometry = m_geometries[static_cast<std::size_t>(listIndex)];
 			object.materialBinding.handle = image->second.material;
 			object.targetViews.push_back(view);
@@ -578,10 +578,10 @@ Result EditorImGuiAdapter::Append(const ImDrawData& drawData, ViewId view, Frame
 // Request destruction of all registrations owned by this adapter and keep the first failure.
 // Continue cleanup after an individual failure; borrowed Scene outputs are not destroyed.
 // Renderer Fence/retirement logic decides when physical resources may actually be released.
-Result EditorImGuiAdapter::Shutdown()
+rendering::Result EditorImGuiAdapter::Shutdown()
 {
-	Result firstFailure;
-	const auto rememberFailure = [&firstFailure](Result result)
+	rendering::Result firstFailure;
+	const auto rememberFailure = [&firstFailure](rendering::Result result)
 	{
 		if (firstFailure.IsSuccess() && !result.IsSuccess())
 		{
@@ -601,32 +601,32 @@ Result EditorImGuiAdapter::Shutdown()
 
 	for (const auto geometry : m_geometries)
 	{
-		if (geometry != GeometryHandle{})
+		if (geometry != rendering::GeometryHandle{})
 		{
 			rememberFailure(m_renderer.DestroyGeometry(geometry));
 		}
 	}
 
-	if (m_pipeline != PipelineHandle{})
+	if (m_pipeline != rendering::PipelineHandle{})
 	{
 		rememberFailure(m_renderer.DestroyPipeline(m_pipeline));
 	}
 
-	if (m_vertexShader != ShaderHandle{})
+	if (m_vertexShader != rendering::ShaderHandle{})
 	{
 		rememberFailure(m_renderer.DestroyShader(m_vertexShader));
 	}
 
-	if (m_pixelShader != ShaderHandle{})
+	if (m_pixelShader != rendering::ShaderHandle{})
 	{
 		rememberFailure(m_renderer.DestroyShader(m_pixelShader));
 	}
 
 	m_images.clear();
 	m_geometries.clear();
-	m_pipeline = PipelineHandle{};
-	m_vertexShader = ShaderHandle{};
-	m_pixelShader = ShaderHandle{};
+	m_pipeline = rendering::PipelineHandle{};
+	m_vertexShader = rendering::ShaderHandle{};
+	m_pixelShader = rendering::ShaderHandle{};
 	return firstFailure;
 }
 

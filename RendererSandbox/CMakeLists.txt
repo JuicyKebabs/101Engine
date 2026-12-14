@@ -1,5 +1,10 @@
+file(GLOB_RECURSE RENDERER_SANDBOX_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+)
+
 add_executable(RendererSandbox WIN32
-    src/main.cpp
+    ${RENDERER_SANDBOX_SOURCES}
     "${CMAKE_CURRENT_SOURCE_DIR}/../Config/Windows/101Engine.manifest"
 )
 

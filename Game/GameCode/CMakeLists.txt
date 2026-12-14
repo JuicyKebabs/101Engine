@@ -3,8 +3,9 @@
 # Source additions/removals are collected during configure. Configure and
 # rebuild after those changes so MSBuild reloads sources and generated exports.
 # A directory is not an input file; registering it causes MSB8064 warnings.
-file(GLOB_RECURSE GAMECODE_SOURCES
+file(GLOB_RECURSE GAMECODE_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 )
 
 add_library(GameCode SHARED ${GAMECODE_SOURCES})

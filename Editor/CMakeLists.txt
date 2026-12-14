@@ -2,56 +2,46 @@
 
 set(IMGUIZMO_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/ImGuizmo/src")
 
-set(IMGUI_SOURCES
-    ${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui.cpp
-    ${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_draw.cpp
-    ${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_tables.cpp
-    ${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_widgets.cpp
-    ${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui_demo.cpp
-	${CMAKE_SOURCE_DIR}/third_party/ImGui/misc/cpp/imgui_stdlib.cpp
-    ${CMAKE_SOURCE_DIR}/third_party/ImGui/backends/imgui_impl_win32.cpp
-)
-
-file(GLOB_RECURSE EDITOR_SOURCES
+file(GLOB_RECURSE EDITOR_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
 )
 
-add_executable(101Editor WIN32
+add_executable(101SceneEditor WIN32
     ${EDITOR_SOURCES}
-    ${IMGUI_SOURCES}
     "${IMGUIZMO_SOURCE_DIR}/ImGuizmo.cpp"
     ${CMAKE_SOURCE_DIR}/Config/Windows/101Engine.manifest
 )
 
-target_compile_definitions(101Editor PRIVATE
+target_compile_definitions(101SceneEditor PRIVATE
     ENGINE_BUILD_CONFIGURATION="$<CONFIG>"
 )
 
-target_include_directories(101Editor PRIVATE
+target_include_directories(101SceneEditor PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     "${IMGUIZMO_SOURCE_DIR}"
 )
 
-add_custom_command(TARGET 101Editor POST_BUILD
+add_custom_command(TARGET 101SceneEditor POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/third_party/Assimp/bin/Debug/assimp-vc145-mtd.dll>
         $<$<CONFIG:Release>:${CMAKE_SOURCE_DIR}/third_party/Assimp/bin/Release/assimp-vc145-mt.dll>
-        $<TARGET_FILE_DIR:101Editor>
+        $<TARGET_FILE_DIR:101SceneEditor>
 )
 
-add_custom_command(TARGET 101Editor POST_BUILD
+add_custom_command(TARGET 101SceneEditor POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:101Framework>
-        $<TARGET_FILE_DIR:101Editor>
+        $<TARGET_FILE_DIR:101SceneEditor>
 )
 
-target_link_libraries(101Editor PRIVATE 101EditorCore 101Framework shell32 ole32)
-add_dependencies(101Editor GameCode)
+target_link_libraries(101SceneEditor PRIVATE 101EditorCore 101Framework shell32 ole32)
+add_dependencies(101SceneEditor GameCode)
 
-add_custom_command(TARGET 101Editor POST_BUILD
+add_custom_command(TARGET 101SceneEditor POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:GameCode>
-        $<TARGET_FILE_DIR:101Editor>
+        $<TARGET_FILE_DIR:101SceneEditor>
 )
 
 # Editor private shader compile
@@ -88,16 +78,16 @@ endforeach()
 
 add_custom_target(EditorShaderAssets
     COMMAND ${CMAKE_COMMAND} -E make_directory
-        "$<TARGET_FILE_DIR:101Editor>/shaders"
+        "$<TARGET_FILE_DIR:101SceneEditor>/shaders"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${EDITOR_SHADER_OUTPUTS}
-        "$<TARGET_FILE_DIR:101Editor>/shaders"
+        "$<TARGET_FILE_DIR:101SceneEditor>/shaders"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/EditorMeshSelection.hlsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/EditorSelectionId.hlsli"
-        "$<TARGET_FILE_DIR:101Editor>/shaders"
+        "$<TARGET_FILE_DIR:101SceneEditor>/shaders"
     DEPENDS ${EDITOR_SHADER_OUTPUTS}
     VERBATIM
 )
 
-add_dependencies(101Editor EditorShaderAssets EngineShaderAssets)
+add_dependencies(101SceneEditor EditorShaderAssets EngineShaderAssets)

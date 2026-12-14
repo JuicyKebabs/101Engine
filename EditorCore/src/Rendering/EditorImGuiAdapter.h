@@ -6,47 +6,43 @@
 #include <unordered_map>
 #include <filesystem>
 
-namespace rendering::editor
+namespace editor::ui
 {
 
-// Handles fonts, texture updates, DrawList offsets and per-command scissors.
-// It owns Renderer registrations. It never borrows ImGui arrays after Append.
-// Call Initialize once per adapter. Call Shutdown before Renderer finalization,
-// including when Initialize returns a failure after partial registration.
 class EditorImGuiAdapter
 {
 public:
-	explicit EditorImGuiAdapter(Renderer& renderer) : m_renderer(renderer) {}
+	explicit EditorImGuiAdapter(rendering::Renderer& renderer) : m_renderer(renderer) {}
 
-	Result Initialize(const std::filesystem::path& shaderDirectory);
-	Result Shutdown();
-	Result ProcessTexture(ImTextureData& texture);
-	Result RegisterImage(TextureHandle texture, ImTextureID& identifier);
-	Result RegisterImage(RenderTargetTextureHandle texture, ImTextureID& identifier);
-	Result Append(const ImDrawData& drawData, ViewId view, FrameRenderData& frame);
+	rendering::Result Initialize(const std::filesystem::path& shaderDirectory);
+	rendering::Result Shutdown();
+	rendering::Result ProcessTexture(ImTextureData& texture);
+	rendering::Result RegisterImage(rendering::TextureHandle texture, ImTextureID& identifier);
+	rendering::Result RegisterImage(rendering::RenderTargetTextureHandle texture, ImTextureID& identifier);
+	rendering::Result Append(const ImDrawData& drawData, rendering::ViewId view, rendering::FrameRenderData& frame);
 
 private:
 	struct ImageEntry
 	{
-		MaterialHandle material;
-		TextureHandle uploadedTexture;
+		rendering::MaterialHandle material;
+		rendering::TextureHandle uploadedTexture;
 		bool ownsTexture = false;
 	};
 
-	Result AddImage(
-		MaterialValue source,
-		TextureHandle uploadedTexture,
+	rendering::Result AddImage(
+		rendering::MaterialValue source,
+		rendering::TextureHandle uploadedTexture,
 		bool ownsTexture,
 		ImTextureID& identifier);
-	Result CopyTexturePixels(const ImTextureData& texture, std::vector<std::byte>& pixels) const;
-	Result StoreDrawList(const ImDrawList& drawList, const ImDrawData& drawData, std::size_t listIndex);
+	rendering::Result CopyTexturePixels(const ImTextureData& texture, std::vector<std::byte>& pixels) const;
+	rendering::Result StoreDrawList(const ImDrawList& drawList, const ImDrawData& drawData, std::size_t listIndex);
 
-	Renderer& m_renderer;
-	ShaderHandle m_vertexShader;
-	ShaderHandle m_pixelShader;
-	PipelineHandle m_pipeline;
+	rendering::Renderer& m_renderer;
+	rendering::ShaderHandle m_vertexShader;
+	rendering::ShaderHandle m_pixelShader;
+	rendering::PipelineHandle m_pipeline;
 	std::unordered_map<ImTextureID, ImageEntry> m_images;
-	std::vector<GeometryHandle> m_geometries;
+	std::vector<rendering::GeometryHandle> m_geometries;
 	ImTextureID m_nextIdentifier = 1;
 };
 

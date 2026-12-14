@@ -1,6 +1,6 @@
 #include "EditorRenderAssets.h"
 #include "Engine/Actor/ActorHierarchyActivity.h"
-#include "EditorShaderLoader.h"
+#include "EditorCore/EditorShaderLoader.h"
 #include "Engine/Scene/SceneBase.h"
 #include "Engine/Component/Collider.h"
 
@@ -143,7 +143,7 @@ rendering::Result EditorRenderAssets::Initialize(const std::filesystem::path& sh
 
 	for (std::size_t index = 0; index < vertexShaders.size(); ++index)
 	{
-		auto registered = LoadAndRegisterShader(m_renderer, shaderDirectory, vertexShaders[index], rendering::ShaderStage::Vertex);
+		auto registered = editor::LoadAndRegisterShader(m_renderer, shaderDirectory, vertexShaders[index], rendering::ShaderStage::Vertex);
 		
 		if (!registered.result.IsSuccess())
 		{
@@ -165,7 +165,7 @@ rendering::Result EditorRenderAssets::Initialize(const std::filesystem::path& sh
 	
 	for (std::size_t index = 0; index < pixelShaders.size(); ++index)
 	{
-		auto registered = LoadAndRegisterShader(m_renderer, shaderDirectory, pixelShaders[index], rendering::ShaderStage::Pixel);
+		auto registered = editor::LoadAndRegisterShader(m_renderer, shaderDirectory, pixelShaders[index], rendering::ShaderStage::Pixel);
 
 		if (!registered.result.IsSuccess())
 		{
@@ -250,7 +250,7 @@ rendering::Result EditorRenderAssets::Initialize(const std::filesystem::path& sh
 	{
 		const auto stage = index == 0 ? rendering::ShaderStage::Vertex : rendering::ShaderStage::Pixel;
 
-		auto registered = LoadAndRegisterShader(m_renderer, shaderDirectory, pickingFiles[index], stage);
+		auto registered = editor::LoadAndRegisterShader(m_renderer, shaderDirectory, pickingFiles[index], stage);
 
 		if (!registered.result.IsSuccess())
 		{
