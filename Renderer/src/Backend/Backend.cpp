@@ -766,6 +766,19 @@ Result Backend::AllocateConstants(std::span<const std::byte> data, ConstantAlloc
 	return m_frameResources.AllocateConstants(data, output);
 }
 
+Result Backend::AllocateFrameStructuredSrv(
+	std::span<const std::byte> data,
+	UINT stride,
+	D3D12_GPU_DESCRIPTOR_HANDLE& output)
+{
+	if (!m_frameActive || m_frameCompletionUnknown)
+	{
+		return {false, "StructuredBuffer allocation requires an active healthy frame."};
+	}
+
+	return m_frameResources.AllocateStructuredSrv(data, stride, output);
+}
+
 Result Backend::CopyFrameDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_GPU_DESCRIPTOR_HANDLE& output)
 {
 	if (!m_frameActive || m_frameCompletionUnknown)

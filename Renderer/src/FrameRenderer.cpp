@@ -19,8 +19,19 @@ PassRecordingInputs MakePassRecordingInputs(const FrameRenderData& frame, const 
 	inputs.shadow = pass.shadow;
 	inputs.viewId = pass.renderView.id;
 	inputs.passName = pass.name;
-	inputs.shadowPass = pass.shadowPass;
-	inputs.extentOverride = pass.extentOverride;
+	return inputs;
+}
+
+PassRecordingInputs MakeShadowRecordingInputs(
+	const FrameRenderData& frame,
+	const PlannedPass& pass,
+	const PlannedShadowView& shadowView)
+{
+	PassRecordingInputs inputs = MakePassRecordingInputs(frame, pass);
+	inputs.view = &shadowView.renderView;
+	inputs.shadowPass = true;
+	inputs.extentOverride = shadowView.extent;
+
 	return inputs;
 }
 
@@ -340,6 +351,48 @@ DrawSettings MakeShadowDrawSettings(const FrameRenderData& frame, const RenderVi
 	return settings;
 }
 
+Result AppendShadowView(
+	const FrameRenderData& frame,
+	detail::FrameDrawContext& context,
+	PlannedPass& pass,
+	const RenderView& view,
+	backend::DepthTexture& depth,
+	std::uint32_t slice)
+{
+	PlannedShadowView shadow;
+	shadow.renderView = view;
+	shadow.depth = &depth;
+	shadow.slice = slice;
+
+	const auto description = depth.Resource()->GetDesc();
+	shadow.extent.width = static_cast<std::uint32_t>(description.Width);
+	shadow.extent.height = static_cast<std::uint32_t>(description.Height);
+
+	const auto inputs = MakeShadowRecordingInputs(frame, pass, shadow);
+
+	// Select the objects that can be drawn in this ShadowView.
+	detail::RenderList objects;
+	const Result selected = context.SelectAvailableDraws(view.drawSettings, objects, inputs);
+
+	if (!selected.IsSuccess())
+	{
+		return selected;
+	}
+
+	// Collect only the objects that can be prepared for this ShadowView.
+	for (std::size_t index : objects)
+	{
+		PlannedDraw draw;
+		draw.objectIndex = index;
+		draw.settings = view.drawSettings;
+		shadow.draws.push_back(draw);
+	}
+
+	pass.shadowViews.push_back(std::move(shadow));
+
+	return {};
+}
+
 Result AppendAuxiliaryPasses(
 	FrameRenderData& frame,
 	detail::FrameDrawContext& context,
@@ -387,7 +440,7 @@ Result AppendAuxiliaryPasses(
 			auxiliary.depthLoad = graph::AttachmentLoadOp::Load;
 		}
 
-		auxiliary.shadow.texture = shadow.texture;
+		auxiliary.shadow.directionalTexture = shadow.directionalTexture;
 		auxiliary.shadow.viewProjection = shadow.viewProjection;
 		auxiliary.shadow.enabled = shadow.enabled;
 
@@ -450,11 +503,21 @@ void CollectFrameVariantRequests(
 	detail::DrawResources& resources,
 	std::vector<detail::ShaderVariantRequest>& requests)
 {
+	const bool hasSpotShadow =
+		std::any_of(
+			frame.lights.spotLights.begin(), frame.lights.spotLights.end(),
+			[](const SpotLight& light)
+			{
+				return light.castShadows;
+			});
+
+	const bool hasShadowLight = frame.lights.directionalLight.has_value() || hasSpotShadow;
+
 	for (const RenderView& view : frame.views)
 	{
 		const DrawSettings viewSettings = MakeViewDrawSettings(view);
 		const DrawSettings shadowSettings = MakeShadowDrawSettings(frame, view);
-		const bool hasShadow = view.kind == ViewKind::Scene && frame.directionalLight.has_value();
+		const bool hasShadow = view.kind == ViewKind::Scene && hasShadowLight;
 
 		for (const RenderObject& object : frame.objects)
 		{
@@ -495,28 +558,35 @@ Result FrameRenderer::BuildPassPlan(
 	detail::FrameDrawContext& context,
 	std::vector<PlannedPass>& plannedPasses) const
 {
-	// ========================================================================
+	//--------------------------------------------------------------------
+	// Collect the ShadowViews for each shadow-casting light.
+	//--------------------------------------------------------------------
+	context.PlanSpotShadowViews();
+
+	//--------------------------------------------------------------------
 	// Plan each Scene View in this order:
 	// Shadow -> SceneHDR -> Auxiliary -> DisplayTransform.
-	// ========================================================================
+	//--------------------------------------------------------------------
 
 	for (std::size_t viewIndex = 0; viewIndex < frame.views.size(); ++viewIndex)
 	{
 		const RenderView& sourceView = frame.views[viewIndex];
 		const bool isSceneView = sourceView.kind == ViewKind::Scene;
 
+		// Skip the overlay Views.
 		if (!isSceneView)
 		{
 			continue;
 		}
 
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 		// 1. Prepare the images required to render the Scene.
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 
 		detail::SceneOutputImages* sceneImages = nullptr;
 		Result shadowPreparationResult;
 
+		// Prepare the Scene output images and the Shadow depth image if a directional light exists.
 		const Result scenePreparationResult = context.PrepareSceneImages(
 			sourceView,
 			sceneImages,
@@ -527,89 +597,123 @@ Result FrameRenderer::BuildPassPlan(
 			return scenePreparationResult;
 		}
 
+		//--------------------------------------------------------------------
+		// 2. Plan the Shadow pass.
+		//--------------------------------------------------------------------
 		// Use disabled shadows unless a Shadow pass can be planned.
 		// Update the texture and matrix after planning a valid Shadow pass.
 		ShadowInputs sceneShadowInputs;
-		sceneShadowInputs.texture = &context.DisabledShadow();
+		sceneShadowInputs.directionalTexture = &context.DisabledShadow();	// Initialize the directional shadow texture to a disabled fallback.
 
-		const bool hasDirectionalLight = frame.directionalLight.has_value();
+		const bool hasDirectionalLight = frame.lights.directionalLight.has_value();
 		const bool isShadowPreparationSuccessful = shadowPreparationResult.IsSuccess();
 		const bool hasShadowDepthTexture = sceneImages->shadowDepth != nullptr;
 
+		// If the scene has a directional light,
+		// the shadow preparation succeeded,
+		// and the shadow depth texture is available, then a Shadow pass can be planned.
 		const bool canPlanShadowPass =
 			hasDirectionalLight &&
 			isShadowPreparationSuccessful &&
 			hasShadowDepthTexture;
 
-		// --------------------------------------------------------------------
-		// 2. Plan the Shadow pass.
-		// --------------------------------------------------------------------
+		// Plan the shadow pass for this Scene View.
+		PlannedPass shadowPass;
+		shadowPass.sourceViewIndex = viewIndex;	// The Scene View that owns this Shadow pass (For applying billboard to shadow draws).
+		shadowPass.name = "Shadow[" + std::to_string(sourceView.id) + "]";
+		shadowPass.renderView = sourceView;
+		shadowPass.shadow.directionalTexture = &context.DisabledShadow();	// Initialize the directional shadow texture to a disabled fallback.
+		const auto shadowSettings = MakeShadowDrawSettings(frame, sourceView);
 
+		// Create the ShadowView for the directional light and append it to the shadow pass if possible.
 		if (canPlanShadowPass)
 		{
-			PlannedPass shadowPass;
-			shadowPass.sourceViewIndex = viewIndex;
-			shadowPass.name = "Shadow[" + std::to_string(sourceView.id) + "]";
-
-			// Derive a View from the light using the source Camera View.
-			shadowPass.renderView =
-				MakeShadowView(
-					sourceView,
-					*frame.directionalLight,
-					sceneImages->hdrColor);
-
-			shadowPass.shadowPass = true;
-			shadowPass.renderView.drawSettings = MakeShadowDrawSettings(frame, sourceView);
-
-			// Clear and use only the Shadow Depth attachment, with no Color output.
-			shadowPass.depthLoad = graph::AttachmentLoadOp::Clear;
-			shadowPass.depth = sceneImages->shadowDepth.get();
-			shadowPass.shadow.texture = &context.DisabledShadow();
-
-			const auto shadowDepthDescription = sceneImages->shadowDepth->Resource()->GetDesc();
-
-			Extent2D shadowExtent;
-			shadowExtent.width = static_cast<std::uint32_t>(shadowDepthDescription.Width);
-			shadowExtent.height = static_cast<std::uint32_t>(shadowDepthDescription.Height);
-
-			shadowPass.extentOverride = shadowExtent;
-
-			// Select using the light View rather than reusing Camera visibility.
-			const PassRecordingInputs shadowRecordingInputs = MakePassRecordingInputs(frame, shadowPass);
-
-			detail::RenderList shadowObjectIndices;
-
-			const Result shadowSelectionResult =
-				context.SelectAvailableDraws(
-					shadowPass.renderView.drawSettings,
-					shadowObjectIndices,
-					shadowRecordingInputs);
-
-			if (!shadowSelectionResult.IsSuccess())
+			RenderView view = MakeShadowView(sourceView, *frame.lights.directionalLight, sceneImages->hdrColor);
+			view.drawSettings = shadowSettings;
+			const auto planned = AppendShadowView(frame, context, shadowPass, view, *sceneImages->shadowDepth, 0);
+			
+			if (!planned.IsSuccess())
 			{
-				return shadowSelectionResult;
+				return planned;
 			}
 
-			for (std::size_t objectIndex : shadowObjectIndices)
-			{
-
-				PlannedDraw shadowDraw;
-				shadowDraw.objectIndex = objectIndex;
-				shadowDraw.settings = shadowPass.renderView.drawSettings;
-
-				shadowPass.draws.push_back(shadowDraw);
-			}
-
-			// Finalize Shadow inputs for the following SceneHDR and Auxiliary passes.
-			sceneShadowInputs.texture = sceneImages->shadowDepth.get();
-			sceneShadowInputs.viewProjection = shadowPass.renderView.view * shadowPass.renderView.projection;
+			sceneShadowInputs.directionalTexture = sceneImages->shadowDepth.get();
+			sceneShadowInputs.viewProjection = view.view * view.projection;
 			sceneShadowInputs.enabled = true;
+		}
 
+		// ShadowViews for each shadow-casting SpotLight are already collected
+		// in FrameDrawContext at the beginning of this function.
+		const auto spotViews = context.SpotShadowViews();
+
+		if (!spotViews.empty())
+		{
+			// Prepare the SpotShadow depth texture for all SpotLights in this Scene View.
+			// Reuse the texture if it already exists, or create a new one if it does not.
+			const Result prepared = context.PrepareSpotShadowDepth(*sceneImages);
+			
+			if (prepared.IsSuccess())
+			{
+				// For each SpotLight shadow, create a ShadowView and append it to the shadow pass.
+				for (std::uint32_t slice = 0; slice < spotViews.size(); ++slice)
+				{
+					// Set all view parameters for the SpotLight shadow.
+					const SpotShadowView& spot = spotViews[slice];
+					RenderView view = sourceView;	// For the access to the objects drawn in this Scene View.
+					view.output = sceneImages->hdrColor;
+					view.view = spot.view;	// View is from spot light's position and direction.
+					view.projection = spot.projection;	// Determined by the spot light's out cone angle and range.
+					view.cameraPosition = frame.lights.spotLights[spot.lightIndex].position;	// Use the spot light's position as the camera position for the shadow view.
+					view.viewport.reset();
+					view.drawSettings = shadowSettings;
+
+					// Append the SpotLight shadow view to the shadow pass.
+					const auto planned =
+						AppendShadowView(
+							frame,
+							context,
+							shadowPass,
+							view,
+							*sceneImages->spotShadowDepth,
+							slice);
+					
+					if (!planned.IsSuccess())
+					{
+						return planned;
+					}
+				}
+
+				// Store the SpotLight shadow depth texture in the
+				// ShadowInputs for use in the SceneHDR pass.
+				sceneShadowInputs.spotTexture = sceneImages->spotShadowDepth.get();
+			}
+			else if (prepared.failureKind != FailureKind::General)
+			{
+				return prepared;
+			}
+			else
+			{
+				context.ReportViewFailure(sourceView.id, "SpotShadowPrepare", prepared.message);
+			}
+		}
+
+		// Report any SpotLight shadows that were omitted due to the slice limit or an invalid projection.
+		if (context.OmittedSpotShadows() != 0)
+		{
+			context.ReportViewFailure(
+				sourceView.id,
+				"SpotShadowPrepare",
+				std::to_string(context.OmittedSpotShadows()) +
+				" SpotLight shadows omitted because of the four-slice limit or an invalid projection.");
+		}
+
+		if (!shadowPass.shadowViews.empty())
+		{
+			// Add the shadow pass for this Scene View to the plan.
 			plannedPasses.push_back(std::move(shadowPass));
 		}
 
 		// A Shadow preparation failure is diagnostic; Scene rendering continues.
-
 		if (!isShadowPreparationSuccessful)
 		{
 			context.ReportViewFailure(
@@ -618,14 +722,13 @@ Result FrameRenderer::BuildPassPlan(
 				shadowPreparationResult.message);
 		}
 
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 		// 3. Plan the SceneHDR pass.
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 
 		PlannedPass scenePass;
 		scenePass.sourceViewIndex = viewIndex;
-		scenePass.name =
-			"SceneHDR[" + std::to_string(sourceView.id) + "]";
+		scenePass.name = "SceneHDR[" + std::to_string(sourceView.id) + "]";
 
 		// Preserve the source Camera and draw settings, but render Color to HDR.
 		scenePass.renderView = sourceView;
@@ -664,9 +767,9 @@ Result FrameRenderer::BuildPassPlan(
 
 		plannedPasses.push_back(std::move(scenePass));
 
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 		// 4. Plan Auxiliary passes associated with this Scene View.
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 
 		const Result sceneAuxiliaryResult =
 			AppendAuxiliaryPasses(
@@ -682,9 +785,9 @@ Result FrameRenderer::BuildPassPlan(
 			return sceneAuxiliaryResult;
 		}
 
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 		// 5. Plan the DisplayTransform pass.
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 
 		PlannedPass displayPass;
 		displayPass.sourceViewIndex = viewIndex;
@@ -694,7 +797,7 @@ Result FrameRenderer::BuildPassPlan(
 		displayPass.renderView = sourceView;
 		displayPass.renderView.kind = ViewKind::Overlay;
 		displayPass.colorLoad = graph::AttachmentLoadOp::Clear;
-		displayPass.shadow.texture = &context.DisabledShadow();
+		displayPass.shadow.directionalTexture = &context.DisabledShadow();
 
 		// Convert the entire HDR image without inheriting a partial Viewport.
 		displayPass.renderView.viewport.reset();
@@ -735,10 +838,10 @@ Result FrameRenderer::BuildPassPlan(
 		plannedPasses.push_back(std::move(displayPass));
 	}
 
-	// ========================================================================
+	//--------------------------------------------------------------------
 	// After all Scene Views, plan each Overlay View in this order:
 	// Overlay -> Auxiliary.
-	// ========================================================================
+	//--------------------------------------------------------------------
 
 	for (std::size_t viewIndex = 0; viewIndex < frame.views.size(); ++viewIndex)
 	{
@@ -750,9 +853,9 @@ Result FrameRenderer::BuildPassPlan(
 			continue;
 		}
 
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 		// 6. Plan the Overlay pass.
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 
 		PlannedPass overlayPass;
 		overlayPass.sourceViewIndex = viewIndex;
@@ -760,7 +863,7 @@ Result FrameRenderer::BuildPassPlan(
 
 		overlayPass.renderView = sourceView;
 		overlayPass.renderView.drawSettings = MakeViewDrawSettings(sourceView);
-		overlayPass.shadow.texture = &context.DisabledShadow();
+		overlayPass.shadow.directionalTexture = &context.DisabledShadow();
 
 		// Preserve existing contents if a previous pass writes to this output.
 		bool hasPreviousColorOutput = false;
@@ -824,9 +927,9 @@ Result FrameRenderer::BuildPassPlan(
 
 		plannedPasses.push_back(std::move(overlayPass));
 
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 		// 7. Plan Auxiliary passes associated with this Overlay View.
-		// --------------------------------------------------------------------
+		//--------------------------------------------------------------------
 
 		detail::SceneOutputImages* overlaySceneImages = nullptr;
 
@@ -855,7 +958,6 @@ Result FrameRenderer::AddStepPass(
 	detail::FrameDrawContext& context,
 	graph::RenderGraph& graph) const
 {
-	const PassRecordingInputs inputs = MakePassRecordingInputs(frame, list);
 	graph::ViewTargets targets;
 	Result result;
 
@@ -917,19 +1019,73 @@ Result FrameRenderer::AddStepPass(
 		}
 	}
 
-	result = context.DeclareDrawResources(builder, list.draws, inputs);
+	std::vector<graph::GraphTextureHandle> shadowTargets;
+	shadowTargets.reserve(list.shadowViews.size());
+
+	for (const PlannedShadowView& view : list.shadowViews)
+	{
+		// Import the depth texture for each shadow view into the graph
+		graph::GraphTextureHandle target;
+		result = context.ImportDepth(*view.depth, target);
+
+		if (!result.IsSuccess())
+		{
+			return result;
+		}
+
+		if (std::find(shadowTargets.begin(), shadowTargets.end(), target) == shadowTargets.end())
+		{
+			// Declare this shadow depth texture as a cleared depth output for the graph pass.
+			result = builder.ClearedDepthOutput(target);
+
+			if (!result.IsSuccess())
+			{
+				return result;
+			}
+		}
+
+		shadowTargets.push_back(target);
+	}
+
+	result = ForEachPassDrawList(frame, list,
+		[&](const PassRecordingInputs& recording, const std::vector<PlannedDraw>& draws)
+		{
+			return context.DeclareDrawResources(builder, draws, recording);
+		});
 
 	if (!result.IsSuccess())
 	{
 		return result;
 	}
 
-	// The callback owns the plan; frame and context remain borrowed for Render.
+	// The frame plan and its resource owners outlive graph execution.
 	result = builder.SetExecute(
-		[&frame, list, &context](graph::RenderPassContext& pass)
+		[&frame, &list, &context, shadowTargets = std::move(shadowTargets)](graph::RenderPassContext& pass)
 		{
-			const PassRecordingInputs recording = MakePassRecordingInputs(frame, list);
-			return context.RecordPass(pass, recording, list.draws);
+			if (shadowTargets.empty())
+			{
+				const auto recording = MakePassRecordingInputs(frame, list);
+				return context.RecordPass(pass, recording, list.draws);
+			}
+
+			for (std::size_t index = 0; index < shadowTargets.size(); ++index)
+			{
+				const auto& view = list.shadowViews[index];
+				const Result selected = pass.SelectDepthSlice(shadowTargets[index], view.slice);
+				if (!selected.IsSuccess())
+				{
+					return selected;
+				}
+
+				const auto recording = MakeShadowRecordingInputs(frame, list, view);
+				const Result recorded = context.RecordPass(pass, recording, view.draws);
+				if (!recorded.IsSuccess())
+				{
+					return recorded;
+				}
+			}
+
+			return Result{};
 		});
 
 	if (!result.IsSuccess())
@@ -964,17 +1120,24 @@ Result FrameRenderer::BuildRenderPasses(
 		return result;
 	}
 
-	graph::DepthAttachment disabledDepth;
-	disabledDepth.texture = disabledShadow;
-	disabledDepth.loadOp = graph::AttachmentLoadOp::Clear;
-	disabledDepth.clearDepth = 1;
+	graph::GraphTextureHandle disabledSpotShadow;
+	result = context.ImportDepth(context.DisabledSpotShadow(), disabledSpotShadow);
+	if (!result.IsSuccess())
+	{
+		return result;
+	}
 
 	graph::RenderPassBuilder disabledBuilder;
 	result = disabledBuilder.SetName("InitializeDisabledShadow");
 
 	if (result.IsSuccess())
 	{
-		result = disabledBuilder.DepthOutput(disabledDepth);
+		result = disabledBuilder.ClearedDepthOutput(disabledShadow);
+	}
+
+	if (result.IsSuccess())
+	{
+		result = disabledBuilder.ClearedDepthOutput(disabledSpotShadow);
 	}
 
 	if (result.IsSuccess())
@@ -1006,9 +1169,11 @@ Result FrameRenderer::BuildRenderPasses(
 
 	for (const PlannedPass& list : lists)
 	{
-		const PassRecordingInputs inputs = MakePassRecordingInputs(frame, list);
-
-		result = context.CheckOutputReadOrder(list.draws, inputs, producers);
+		result = ForEachPassDrawList(frame, list,
+			[&](const PassRecordingInputs& inputs, const std::vector<PlannedDraw>& draws)
+			{
+				return context.CheckOutputReadOrder(draws, inputs, producers);
+			});
 
 		if (!result.IsSuccess())
 		{

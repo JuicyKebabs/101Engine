@@ -5,12 +5,14 @@
 #include "Engine/Actor/ActorFactory.h"
 #include "Engine/Component/Component.h"
 #include "Engine/Component/MeshRenderer.h"
+#include "Engine/Component/SpotLightComponent.h"
 #include "Engine/Component/SpriteRenderer.h"
 #include "Engine/Component/Transform.h"
 #include "Engine/Core/Reflection/PropertyMetadata.h"
 #include "Engine/Scene/ComponentRegistry.h"
 #include "Engine/Scene/SceneBase.h"
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -108,6 +110,24 @@ namespace
 			"Redo restores the component state captured during Undo");
 	}
 
+	void TestAddSpotLight()
+	{
+		SceneBase scene;
+		EditorCommandHistory history;
+		Actor* actor = AddEmptyActor(scene, "SpotLightActor");
+		const std::string componentName = "SpotLightComponent";
+		const auto names = ComponentRegistry::Get().GetRegisteredComponentNames();
+		Check(std::find(names.begin(), names.end(), componentName) != names.end(),
+			"Add Component lists SpotLightComponent");
+		Check(history.Execute(std::make_unique<AddComponentCommand>(&scene, actor->GetGuid(), componentName)) &&
+			actor->GetComponentByClass<SpotLightComponent>() != nullptr,
+			"Add Component creates a SpotLightComponent");
+		Check(history.Undo() && actor->GetComponentByClass<SpotLightComponent>() == nullptr,
+			"Undo removes the added SpotLightComponent");
+		Check(history.Redo() && actor->GetComponentByClass<SpotLightComponent>() != nullptr,
+			"Redo restores the added SpotLightComponent");
+	}
+
 	void TestRemoveUndoRedoRestoresStateAndPosition()
 	{
 		SceneBase scene;
@@ -194,6 +214,7 @@ int main()
 	RegisterTestComponent<FailingReferenceComponent>("FailingReferenceComponent");
 
 	TestAddUndoRedoPreservesEditedState();
+	TestAddSpotLight();
 	TestRemoveUndoRedoRestoresStateAndPosition();
 	TestInvalidCommandsDoNotEnterHistory();
 	TestRedoReferenceFailureRollsBackRestoredComponent();

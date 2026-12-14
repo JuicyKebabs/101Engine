@@ -185,24 +185,33 @@ void FrameResources::ResetAfterCompletion() noexcept
 // A single binding is also constrained by DX12's constant-buffer size limit.
 Result FrameResources::AllocateConstants(std::span<const std::byte> data, ConstantAllocation& output)
 {
-	constexpr UINT alignment = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
 	constexpr UINT maximumBufferBytes = D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16;
-
-	if (!m_device || !m_constants)
-	{
-		return detail::Fail("FrameResources: constants are unavailable.");
-	}
-
-	if (data.empty() || data.size() > maximumBufferBytes)
+	if (data.size() > maximumBufferBytes)
 	{
 		return detail::Fail("FrameResources: invalid constant block size.");
+	}
+
+	return AllocateUpload(data, output);
+}
+
+Result FrameResources::AllocateUpload(std::span<const std::byte> data, ConstantAllocation& output)
+{
+	constexpr UINT alignment = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
+	if (!m_device || !m_constants)
+	{
+		return detail::Fail("FrameResources: upload storage is unavailable.");
+	}
+
+	if (data.empty() || data.size() > MaximumConstantBytes)
+	{
+		return detail::Fail("FrameResources: invalid upload block size.");
 	}
 
 	const UINT paddedBytes = (static_cast<UINT>(data.size()) + alignment - 1) & ~(alignment - 1);
 
 	if (m_constantOffset > m_constants->GetSize() || paddedBytes > m_constants->GetSize() - m_constantOffset)
 	{
-		return detail::Fail("Frame constant capacity exceeded.");
+		return detail::Fail("Frame upload capacity exceeded.");
 	}
 
 	Result written = m_constants->WriteAt(m_constantOffset, data);
@@ -236,18 +245,11 @@ Result FrameResources::AllocateConstants(std::span<const std::byte> data, Consta
 	return {};
 }
 
-// Copy one CPU SRV description into the shader-visible frame heap.
-// Advance monotonically so a later Draw cannot overwrite a descriptor used by an earlier Draw.
-Result FrameResources::CopyDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_GPU_DESCRIPTOR_HANDLE& output)
+Result FrameResources::GetDescriptorSlot(D3D12_CPU_DESCRIPTOR_HANDLE& cpu, D3D12_GPU_DESCRIPTOR_HANDLE& gpu) const
 {
 	if (!m_device || !m_descriptors)
 	{
 		return detail::Fail("FrameResources: Descriptor storage is unavailable.");
-	}
-
-	if (!source.ptr)
-	{
-		return detail::Fail("FrameResources: source Descriptor is null.");
 	}
 
 	if (m_descriptorOffset >= m_descriptorCapacity)
@@ -255,17 +257,82 @@ Result FrameResources::CopyDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_
 		return detail::Fail("Frame descriptor capacity exceeded.");
 	}
 
-	D3D12_CPU_DESCRIPTOR_HANDLE destinationCpu{};
-	D3D12_GPU_DESCRIPTOR_HANDLE destinationGpu{};
-	Result found = m_descriptors->GetCpuHandle(m_descriptorOffset, destinationCpu);
+	Result found = m_descriptors->GetCpuHandle(m_descriptorOffset, cpu);
 
 	if (!found.IsSuccess())
 	{
 		return found;
 	}
 
-	found = m_descriptors->GetGpuHandle(m_descriptorOffset, destinationGpu);
+	return m_descriptors->GetGpuHandle(m_descriptorOffset, gpu);
+}
 
+Result FrameResources::AllocateStructuredSrv(
+	std::span<const std::byte> data,
+	UINT stride,
+	D3D12_GPU_DESCRIPTOR_HANDLE& output)
+{
+	// Each upload starts at a 256-byte boundary. A stride that divides this
+	// alignment represents any allocation start as an integer FirstElement.
+	constexpr UINT alignment = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
+	const bool validStride = stride >= 4 && stride % 4 == 0 && alignment % stride == 0;
+
+	if (!validStride || data.size() % stride != 0)
+	{
+		return detail::Fail("FrameResources: unsupported frame StructuredBuffer stride or byte size.");
+	}
+
+	D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
+	D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
+	const Result found = GetDescriptorSlot(cpu, gpu);
+
+	if (!found.IsSuccess())
+	{
+		return found;
+	}
+
+	const auto firstElement = m_constantOffset / stride;
+	ConstantAllocation allocation;
+	const Result written = AllocateUpload(data, allocation);
+
+	if (!written.IsSuccess())
+	{
+		return written;
+	}
+
+	D3D12_SHADER_RESOURCE_VIEW_DESC description{};
+	description.Format = DXGI_FORMAT_UNKNOWN;
+	description.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+	description.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	description.Buffer.FirstElement = firstElement;
+	description.Buffer.NumElements = static_cast<UINT>(data.size() / stride);
+	description.Buffer.StructureByteStride = stride;
+	m_device->GetNativeDevice()->CreateShaderResourceView(m_constants->GetNativeResource(), &description, cpu);
+
+	const Result status = m_device->CheckStatus();
+
+	if (!status.IsSuccess())
+	{
+		return status;
+	}
+
+	output = gpu;
+	++m_descriptorOffset;
+
+	return {};
+}
+
+// Copy one CPU SRV description into a fresh shader-visible frame slot.
+Result FrameResources::CopyDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_GPU_DESCRIPTOR_HANDLE& output)
+{
+	if (!source.ptr)
+	{
+		return detail::Fail("FrameResources: source Descriptor is null.");
+	}
+
+	D3D12_CPU_DESCRIPTOR_HANDLE destinationCpu{};
+	D3D12_GPU_DESCRIPTOR_HANDLE destinationGpu{};
+	const Result found = GetDescriptorSlot(destinationCpu, destinationGpu);
 	if (!found.IsSuccess())
 	{
 		return found;

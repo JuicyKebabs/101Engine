@@ -35,6 +35,7 @@
 #include "Engine/Component/Camera.h"
 #include "Engine/Component/MeshRenderer.h"
 #include "Engine/Component/RectTransform.h"
+#include "Engine/Component/SpotLightComponent.h"
 #include "Engine/UI/Canvas.h"
 #include "Engine/UI/UIRenderer.h"
 #include "Engine/Scene/SceneLoader.h"
@@ -2910,18 +2911,25 @@ void EditorApp::RenderSceneViewPanel()
 			}
 		}
 
-		// Handle the click event for the scene view panel to select an actor in the scene
-
-		Vector2 pickUV; // UV coordinates of the click within the scene view panel
-
-		// Check if the click event occurred and get the UV coordinates
-		// of the click within the scene view panel if requested
-		if (!m_sceneViewPanel.ConsumePickRequest(pickUV))
+		const auto pick = m_sceneViewPanel.ConsumePickRequest();
+		if (!pick)
 		{
 			return;
 		}
 
-		RequestViewportPick(pickUV);
+		if (pick->actorGuid.IsValid())
+		{
+			const Actor* actor = activeScene ? activeScene->ResolveActor(pick->actorGuid) : nullptr;
+			if (selection && IsActorHierarchyActive(actor) && actor->GetComponentByClass<SpotLightComponent>())
+			{
+				CancelViewportPick();
+				StopAllEditTransactions();
+				selection->SelectActor(pick->actorGuid);
+			}
+			return;
+		}
+
+		RequestViewportPick(pick->viewportUV);
 	}
 }
 
@@ -4594,11 +4602,39 @@ ViewportOverlayData EditorApp::BuildViewportOverlayData(
 		return overlayData;
 	}
 
-	// Build overlay data for the Scene View mode below
-	// In Scene View, we need to display all world-space canvases in the scene and highlight the selected canvas if any
-
-	// Get selected actor and its closest canvas if existing, for highlighting in the overlay
 	Actor* selectedActor = selection ? selection->ResolveActor(activeScene) : nullptr;
+	const auto& actors = activeScene->GetAllActors();
+	for (const Actor* actor : actors)
+	{
+		const auto* light = actor ? actor->GetComponentByClass<SpotLightComponent>() : nullptr;
+		if (!light || !IsActorHierarchyActive(actor))
+		{
+			continue;
+		}
+
+		const auto* transform = actor->GetComponentByClass<Transform>();
+		if (!transform)
+		{
+			continue;
+		}
+
+		const bool selected = actor == selectedActor;
+		const Vector3 position = transform->GetWorldPosition();
+		overlayData.spotLights.AppendIcon(viewProjection, position, actor->GetGuid(), selected);
+		if (selected)
+		{
+			Quaternion rotation = transform->GetWorldRotationQuat();
+			if (ValueValidation::NormalizeRotation(rotation))
+			{
+				const Matrix4x4 lightToWorld = Matrix4x4::CreateTRS(position, rotation, Vector3::One());
+				const Matrix4x4 lightToClip = lightToWorld * viewProjection;
+				overlayData.spotLights.AppendGuides(
+					lightToClip, light->GetRange(), light->GetInnerConeAngle(), light->GetOuterConeAngle());
+			}
+		}
+	}
+
+	// Highlight the selected actor's closest Canvas among the world-space outlines.
 	Canvas* selectedCanvas = CanvasEditContext::FindClosestCanvas(selectedActor);
 
 	const Vector3 localCorners[4]
@@ -4610,7 +4646,7 @@ ViewportOverlayData EditorApp::BuildViewportOverlayData(
 	};
 
 	// Iterate through all actors in the scene to find world-space canvases and build overlay rects for them
-	for (Actor* actor : activeScene->GetAllActors())
+	for (Actor* actor : actors)
 	{
 		if (!actor || !actor->IsActive() || actor->IsDestroyed())
 		{

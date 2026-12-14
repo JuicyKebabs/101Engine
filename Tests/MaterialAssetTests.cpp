@@ -16,9 +16,11 @@
 
 #include <objbase.h>
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace
@@ -39,6 +41,21 @@ void Check(const Result& result)
 	Check(result.IsSuccess(), result.message);
 }
 
+fs::path ExtendedFixturePath(fs::path absolute)
+{
+	absolute.make_preferred();
+	const auto& native = absolute.native();
+	if (native.starts_with(LR"(\\?\)"))
+	{
+		return absolute;
+	}
+	if (native.starts_with(LR"(\\)"))
+	{
+		return fs::path(LR"(\\?\UNC\)" + native.substr(2));
+	}
+	return fs::path(LR"(\\?\)" + native);
+}
+
 struct TestDirectory
 {
 	fs::path path;
@@ -47,7 +64,7 @@ struct TestDirectory
 		if (!path.empty())
 		{
 			std::error_code ignored;
-			fs::remove_all(path, ignored);
+			fs::remove_all(ExtendedFixturePath(path), ignored);
 		}
 	}
 };
@@ -70,7 +87,8 @@ void AddParameter(MaterialAsset& material, const char* name, const MaterialAsset
 	material.parameters.push_back(std::move(parameter));
 }
 
-void DrawAndReadCenter(rendering::Renderer& renderer, const RenderAssetResources& assets, MaterialHandle material)
+std::array<std::byte, 4> DrawAndReadCenter(
+	rendering::Renderer& renderer, const RenderAssetResources& assets, MaterialHandle material, const LightData& lights)
 {
 	RenderTargetTextureDesc targetDescription;
 	targetDescription.width = 64;
@@ -94,12 +112,14 @@ void DrawAndReadCenter(rendering::Renderer& renderer, const RenderAssetResources
 	RenderView view;
 	view.id = 1;
 	view.output = target.handle;
+	view.cameraPosition.z = 1.0f;
 	view.drawSettings.passShader = assets.MeshShaders().forward;
 	RenderObject object;
 	object.geometry = assets.Quad();
 	object.materialBinding.handle = material;
 	object.vertexFactoryBinding.handle = assets.MeshShaders().staticMesh;
 	FrameRenderData frame;
+	frame.lights = lights;
 	frame.views.push_back(view);
 	frame.objects.push_back(object);
 	Check(renderer.SubmitFrameRenderData(std::move(frame)));
@@ -114,9 +134,53 @@ void DrawAndReadCenter(rendering::Renderer& renderer, const RenderAssetResources
 	const auto polled = renderer.TryTakeTextureReadback(readback.handle, data);
 	Check(polled.error);
 	Check(polled.state == ReadbackState::Ready && data.pixels.size() >= 4, "Expected one color pixel.");
-	const bool red = data.pixels[0] > std::byte{100} && data.pixels[1] < std::byte{20} && data.pixels[2] < std::byte{20};
-	Check(red, "The saved BaseColor did not reach the Forward pass.");
 	Check(renderer.DestroyRenderTargetTexture(target.handle));
+	return {data.pixels[0], data.pixels[1], data.pixels[2], data.pixels[3]};
+}
+
+void VerifyRedMaterial(rendering::Renderer& renderer, const RenderAssetResources& assets, MaterialHandle material)
+{
+	const LightData noLights;
+	const auto pixel = DrawAndReadCenter(renderer, assets, material, noLights);
+	const bool red = pixel[0] > std::byte{100} && pixel[1] < std::byte{20} && pixel[2] < std::byte{20};
+	Check(red, "The saved BaseColor did not reach the Forward pass.");
+}
+
+void VerifySimplePbrSpotLighting(
+	rendering::Renderer& renderer, const RenderAssetResources& assets, const MaterialShaderDesc& shaderDescription)
+{
+	const auto shader = renderer.RegisterMaterialShader(shaderDescription);
+	Check(shader.result);
+
+	ShaderMaterialDesc materialDescription;
+	materialDescription.shader = shader.handle;
+	materialDescription.renderSettings.cull = CullMode::None;
+	const Vector4 white{ 1, 1, 1, 1 };
+	materialDescription.parameters = {{"BaseColor", white}, {"Metallic", 0.0f}, {"Roughness", 0.7f}};
+	const auto material = renderer.RegisterMaterial(materialDescription);
+	Check(material.result);
+
+	rendering::DirectionalLight directional;
+	directional.lightDirection = { 0, 0, -1, 0 };
+	directional.lightColor = { 0, 1, 0, 1 };
+	directional.ambient = {};
+
+	SpotLight spot;
+	spot.position.z = 1.0f;
+	spot.direction.z = -1.0f;
+	spot.color.y = 0;
+	spot.color.z = 0;
+	spot.range = 2.0f;
+	spot.intensity = 2.0f;
+
+	LightData lights;
+	lights.directionalLight = directional;
+	lights.spotLights.push_back(spot);
+	const auto pixel = DrawAndReadCenter(renderer, assets, material.handle, lights);
+	Check(pixel[0] > std::byte{55} && pixel[1] > std::byte{55} && pixel[2] == std::byte{0},
+		"SimplePBR must reflect the red SpotLight and the green directional light.");
+
+	Check(renderer.DestroyMaterial(material.handle));
 }
 
 template<class MeshComponent>
@@ -225,11 +289,9 @@ void VerifyQuadComponentExtraction(
 }
 
 ShaderVariantBytecodeProvider PreparePackagedMaterialReader(
-	const fs::path& shaders, const fs::path& root, const Guid& shaderId)
+	const assets::MeshShaderDefinitions& definitions, const fs::path& root,
+	const Guid& shaderId, const MaterialShaderDesc& simplePbr)
 {
-	assets::MeshShaderDefinitions definitions;
-	Check(assets::LoadMeshShaderDefinitions(shaders / "MeshVariants", definitions));
-
 	ShaderVariantSources variant;
 	Check(LoadProjectMaterialShader(root, "Moved/Unlit.matshader", shaderId,
 		definitions.materialIncludes, variant.material));
@@ -250,7 +312,19 @@ ShaderVariantBytecodeProvider PreparePackagedMaterialReader(
 	Check(vertexOnly.result);
 	Check(!vertexOnly.vertex.empty() && vertexOnly.pixel.empty(), "Expected only the baked vertex stage.");
 
-	const auto stage = fs::directory_iterator(directory);
+	{
+		TestDirectory longPackage{root.parent_path() / (root.filename().wstring() + L"-long-package")};
+		const fs::path longDirectory = longPackage.path / std::wstring(100, L'a') / std::wstring(100, L'b');
+		Check(longDirectory.native().size() > 260, "The package fixture must exceed MAX_PATH.");
+		Check(assets::BakeShaderVariant(variant, longDirectory));
+		const auto longPathReader = assets::MakePackagedShaderVariantReader(longDirectory);
+		const auto longPathVertex = longPathReader(variant);
+		Check(longPathVertex.result);
+		Check(longPathVertex.vertex == vertexOnly.vertex && longPathVertex.pixel.empty(),
+			"The packaged reader changed the bytecode read from a long path.");
+	}
+
+	const auto stage = fs::directory_iterator(ExtendedFixturePath(directory));
 	Check(stage != fs::directory_iterator{}, "The baker did not write a stage file.");
 	{
 		std::fstream file(stage->path(), std::ios::binary | std::ios::in | std::ios::out);
@@ -273,6 +347,8 @@ ShaderVariantBytecodeProvider PreparePackagedMaterialReader(
 	Check(!reader(changedVariant).result.IsSuccess(), "A stale stage was reused after changing the source.");
 
 	variant.material = definitions.quad;
+	Check(assets::BakeShaderVariant(variant, directory));
+	variant.material = simplePbr;
 	Check(assets::BakeShaderVariant(variant, directory));
 	return reader;
 }
@@ -332,11 +408,18 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	Check(color.x == 1.0f && color.y == 0.0f && color.z == 0.0f, "Float4 changed after reopening the asset.");
 	Check(std::get<Guid>(loaded.parameters.back().defaultValue) == textureId, "Texture GUID changed after reopening the asset.");
 
+	assets::MeshShaderDefinitions definitions;
+	Check(assets::LoadMeshShaderDefinitions(shaders / "MeshVariants", definitions));
+	MaterialShaderDesc simplePbr;
+	const fs::path assetRoot = whiteTexture.parent_path().parent_path();
+	Check(LoadProjectMaterialShader(assetRoot, "materials/SimplePBR.matshader", GuidGenerator::Generate(),
+		definitions.materialIncludes, simplePbr));
+
 	rendering::Renderer renderer;
 	RendererConfiguration configuration;
 	if (packaged)
 	{
-		configuration.shaderVariantBytecode = PreparePackagedMaterialReader(shaders, directory.path, shaderId);
+		configuration.shaderVariantBytecode = PreparePackagedMaterialReader(definitions, directory.path, shaderId, simplePbr);
 	}
 	else
 	{
@@ -361,7 +444,9 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	scene.Initialize(context);
 	const auto material = catalog.RegisterSceneMaterialAsset(scene, materialId);
 	Check(material.result);
-	DrawAndReadCenter(renderer, renderAssets, material.handle);
+	VerifyRedMaterial(renderer, renderAssets, material.handle);
+	VerifySimplePbrSpotLighting(renderer, renderAssets, simplePbr);
+
 	VerifyComponentMaterial<MeshRenderer>(scene, materialId, shaderId);
 	VerifyComponentMaterial<SkinnedMeshRenderer>(scene, materialId, shaderId);
 	VerifyQuadComponentExtraction(scene, renderer, renderAssets, textureId);
@@ -373,7 +458,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 		"Expected rejection of a Texture GUID pointing at a Shader.");
 	Check(wrongTexture.result.message.find(shaderId.ToString()) != std::string::npos,
 		"The diagnostic should identify the invalid reference.");
-	DrawAndReadCenter(renderer, renderAssets, material.handle);
+	VerifyRedMaterial(renderer, renderAssets, material.handle);
 
 	// A Float4 needs four numbers, and a failing load must leave the last value intact.
 	const auto invalidPath = directory.path / "Invalid.material";

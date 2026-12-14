@@ -21,6 +21,12 @@ Result SceneOutputResources::Initialize(backend::Backend& backend, DrawResources
 		return result;
 	}
 
+	result = m_disabledSpotShadow.Ensure(backend.GetNativeDevice(), 1, 1, true, 1);
+	if (!result.IsSuccess())
+	{
+		return result;
+	}
+
 	//----- Built-in Shaders and Pipelines ------
 
 	ShaderHandle fullscreenVertex;
@@ -257,8 +263,12 @@ Result EnsureShadowDepth(backend::Backend& backend, SceneOutputImages& images, R
 } // namespace
 
 Result SceneOutputResources::Prepare(
-	const RenderView& view, backend::Backend& backend, DrawResources& draws,
-	SceneOutputImages*& images, Result& shadowPreparation, bool needsShadow)
+	const RenderView& view,
+	backend::Backend& backend,
+	DrawResources& draws,
+	SceneOutputImages*& images,
+	Result& shadowPreparation,
+	bool needsShadow)
 {
 	// Query the output extent for the current RenderView.
 	Extent2D extent;
@@ -272,7 +282,10 @@ Result SceneOutputResources::Prepare(
 	// Search for an cached output resource set for this output identity. 
 	const auto existing = std::find_if(
 		m_outputs.begin(), m_outputs.end(),
-		[&view](const auto& entry){ return SameViewOutput(entry->output, view.output); });
+		[&view](const auto& entry)
+		{
+			return SameViewOutput(entry->output, view.output);
+		});
 
 	if (existing == m_outputs.end())
 	{
@@ -311,6 +324,36 @@ Result SceneOutputResources::Prepare(
 	}
 
 	return {};
+}
+
+Result SceneOutputResources::PrepareSpotShadowDepth(backend::Backend& backend, SceneOutputImages& images)
+{
+	if (images.spotShadowDepth)
+	{
+		return {};
+	}
+
+	auto depth = std::make_unique<backend::DepthTexture>();
+
+	Result result =
+		depth->Ensure(
+			backend.GetNativeDevice(),
+			kSpotShadowResolution,
+			kSpotShadowResolution,
+			true,
+			kMaxSpotShadowSlices);
+	
+	if (result.IsSuccess())
+	{
+		// Move to the scene output.
+		images.spotShadowDepth = std::move(depth);
+	}
+	else if (FAILED(backend.GetNativeDevice()->GetDeviceRemovedReason()))
+	{
+		result.failureKind = FailureKind::DeviceLost;
+	}
+
+	return result;
 }
 
 Result SceneOutputResources::PruneOutputs(backend::Backend& backend, DrawResources& draws)

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 
 namespace rendering::detail
@@ -118,8 +119,7 @@ Result VariableType(const D3D12_SHADER_TYPE_DESC& type, ShaderVariable& output)
 }
 
 // Check if the given shader constant buffer matches the expected common schema for renderer buffers.
-// b0: RendererFrame, b1: RendererView, b2: RendererLight, b3: RendererPass, b4: RendererObject
-// b5: Material constants, b6: named constants supplied by the pass for one draw.
+// Renderer common constants use space1. Material and pass draw parameters use space0.
 Result CommonSchema(const ShaderConstantBuffer& buffer)
 {
 	struct Field
@@ -137,28 +137,38 @@ Result CommonSchema(const ShaderConstantBuffer& buffer)
 		 {"shadowViewProjection", ValueType::Matrix4x4, offsetof(ViewConstants, shadowViewProjection)},
 		 {"shadowInformation", ValueType::Float4, offsetof(ViewConstants, shadowInformation)}},
 		{{"lightDirection", ValueType::Float4, 0},
-		 {"lightColor", ValueType::Float4, 16},
-		 {"ambient", ValueType::Float4, 32}},
+		 {"lightColor", ValueType::Float4, 16}},
 		{{"passColor", ValueType::Float4, 0}},
 		{{"world", ValueType::Matrix4x4, offsetof(ObjectConstants, world)},
 		 {"normalMatrix", ValueType::Matrix4x4, offsetof(ObjectConstants, normalMatrix)},
-		 {"tint", ValueType::Float4, offsetof(ObjectConstants, tint)}}};
+		 {"tint", ValueType::Float4, offsetof(ObjectConstants, tint)}},
+		{{"ambient", ValueType::Float4, offsetof(LightInformationConstants, ambient)},
+		 {"spotLightCount", ValueType::UInt, offsetof(LightInformationConstants, spotLightCount)},
+		 {"spotShadowCount", ValueType::UInt, offsetof(LightInformationConstants, spotShadowCount)}}};
 
 	// Reserved names and sizes for the common schema buffers which Renderer expects.
-	const char* names[]{"RendererFrame", "RendererView", "RendererLight", "RendererPass", "RendererObject"};
-	const UINT size[]{16, sizeof(ViewConstants), sizeof(DirectionalLight), 16, sizeof(ObjectConstants)};
+	const char* names[]{"RendererFrame", "RendererView", "RendererDirectionalLight", "RendererPass", "RendererObject",
+		"RendererLightInformation"};
+	const UINT size[]{16, sizeof(ViewConstants), sizeof(DirectionalLightConstants), 16, sizeof(ObjectConstants),
+		sizeof(LightInformationConstants)};
 
-	if (buffer.binding == kMaterialConstantRegister || buffer.binding == kPassDrawConstantRegister)
+	if (buffer.registerSpace == 0)
 	{
-		if (buffer.name.starts_with("Renderer"))
+		const bool isDrawRegister = buffer.binding == kMaterialConstantRegister || buffer.binding == kPassDrawConstantRegister;
+		if (!isDrawRegister || buffer.name.starts_with("Renderer"))
 		{
-			return {false, "CommonSchema: reserved buffer name '" + buffer.name + "'."};
+			return Fail("CommonSchema: unsupported draw constant buffer '" + buffer.name + "'.");
 		}
 
 		return {};
 	}
 
-	if (buffer.binding > 4 || buffer.name != names[buffer.binding] || buffer.size != size[buffer.binding] ||
+	if (buffer.binding >= fields.size())
+	{
+		return Fail("CommonSchema: unsupported Renderer constant register.");
+	}
+
+	if (buffer.name != names[buffer.binding] || buffer.size != size[buffer.binding] ||
 		buffer.variables.size() != fields[buffer.binding].size())
 	{
 		return {false, "CommonSchema: buffer '" + buffer.name + "' does not match the expected schema."};
@@ -192,7 +202,13 @@ Result CommonSchema(const ShaderConstantBuffer& buffer)
 // Used when merging shader reflection data from multiple shaders to ensure consistent buffer layouts.
 bool SameLayout(const ShaderConstantBuffer& a, const ShaderConstantBuffer& b) noexcept
 {
-	if (a.name != b.name || a.binding != b.binding || a.size != b.size || a.variables.size() != b.variables.size())
+	const bool sameBinding = a.binding == b.binding && a.registerSpace == b.registerSpace;
+	if (!sameBinding || a.name != b.name || a.size != b.size)
+	{
+		return false;
+	}
+
+	if (a.variables.size() != b.variables.size())
 	{
 		return false;
 	}
@@ -237,6 +253,7 @@ Result ReflectConstantBuffer(
 	ShaderConstantBuffer cBuffer;
 	cBuffer.name = bindDesc.Name;
 	cBuffer.binding = bindDesc.BindPoint;
+	cBuffer.registerSpace = bindDesc.Space;
 	cBuffer.size = bufferDesc.Size;
 
 	std::set<std::string> variableNames;
@@ -312,7 +329,7 @@ Result ReflectBindings(
 	ShaderStages stages,
 	ShaderMetadata& metadata)
 {
-	std::set<std::pair<D3D_SHADER_INPUT_TYPE, UINT>> resourceBindings;
+	std::set<std::tuple<D3D_SHADER_INPUT_TYPE, UINT, UINT>> resourceBindings;
 
 	// Iterate all bound resources which include constant buffers, textures, and samplers.
 	// Check if the input is flloat type and parameter is within the allowed range.
@@ -326,7 +343,7 @@ Result ReflectBindings(
 			return {false, "ReflectShader: GetResourceBindingDesc failed."};
 		}
 
-		if (bindDesc.BindCount != 1 || !bindDesc.Name || bindDesc.Space != 0)
+		if (bindDesc.BindCount != 1 || !bindDesc.Name || bindDesc.Space > kRendererRegisterSpace)
 		{
 			return {false, "ReflectShader: unsupported resource binding."};
 		}
@@ -336,7 +353,7 @@ Result ReflectBindings(
 			D3D_SIT_STRUCTURED ?
 			D3D_SIT_TEXTURE : bindDesc.Type;
 
-		if (!resourceBindings.emplace(bindingType, bindDesc.BindPoint).second)
+		if (!resourceBindings.emplace(bindingType, bindDesc.BindPoint, bindDesc.Space).second)
 		{
 			return {false, "ReflectShader: duplicate resource binding."};
 		}
@@ -360,41 +377,49 @@ Result ReflectBindings(
 		// Texture reflection
 		//-----------------------------
 		else if (bindDesc.Type == D3D_SIT_TEXTURE &&
-				 bindDesc.Dimension == D3D_SRV_DIMENSION_TEXTURE2D &&
+				 (bindDesc.Dimension == D3D_SRV_DIMENSION_TEXTURE2D || bindDesc.Dimension == D3D_SRV_DIMENSION_TEXTURE2DARRAY) &&
 				 bindDesc.ReturnType == D3D_RETURN_TYPE_FLOAT)
 		{
 			ShaderResourceBinding resource;
 			resource.name = bindDesc.Name;
 			resource.binding = bindDesc.BindPoint;
+			resource.registerSpace = bindDesc.Space;
 
-			const bool shadowName = resource.name == "RendererShadowMap";
-			const bool shadowSlot = resource.binding == 15;
-
-			if (shadowName != shadowSlot)
+			const bool isArray = bindDesc.Dimension == D3D_SRV_DIMENSION_TEXTURE2DARRAY;
+			const bool isShadowMap = !isArray && resource.name == "RendererShadowMap" &&
+				resource.binding == kShadowMapRegister;
+			const bool isSpotShadowMaps = isArray && resource.name == "RendererSpotShadowMaps" &&
+				resource.binding == kSpotShadowMapsRegister;
+			const bool allowed = resource.registerSpace == kRendererRegisterSpace ?
+				(isShadowMap || isSpotShadowMaps) : (!isArray && !resource.name.starts_with("Renderer"));
+			if (!allowed)
 			{
-				return Fail("RendererShadowMap requires exclusive t15 ownership.");
+				return Fail("ReflectShader: unsupported texture in its register space: " + resource.name);
 			}
 
-			if (resource.name.starts_with("Renderer") && !shadowName)
-			{
-				return Fail("Unknown reserved Renderer texture name.");
-			}
-
-			resource.kind = ShaderResourceKind::Texture2D;
+			resource.kind = isArray ? ShaderResourceKind::Texture2DArray : ShaderResourceKind::Texture2D;
 			resource.stages = stages;
 			metadata.resources.push_back(std::move(resource));
 		}
 		//-----------------------------
 		// Sampler reflection
 		//-----------------------------
-		else if (bindDesc.Type == D3D_SIT_SAMPLER &&
-				((bindDesc.BindPoint <= 1 && !(bindDesc.uFlags & D3D_SIF_COMPARISON_SAMPLER)) ||
-				(bindDesc.BindPoint == 2 && std::string(bindDesc.Name) == "RendererShadowSampler" &&
-				(bindDesc.uFlags & D3D_SIF_COMPARISON_SAMPLER))))
+		else if (bindDesc.Type == D3D_SIT_SAMPLER)
 		{
 			ShaderResourceBinding resource;
 			resource.name = bindDesc.Name;
 			resource.binding = bindDesc.BindPoint;
+			resource.registerSpace = bindDesc.Space;
+			const bool usesComparison = (bindDesc.uFlags & D3D_SIF_COMPARISON_SAMPLER) != 0;
+			const bool isShadowSampler = resource.name == "RendererShadowSampler" &&
+				resource.binding == kShadowSamplerRegister && usesComparison;
+			const bool isDrawSampler = !resource.name.starts_with("Renderer") && resource.binding <= 1 && !usesComparison;
+			const bool allowed = resource.registerSpace == kRendererRegisterSpace ? isShadowSampler : isDrawSampler;
+			if (!allowed)
+			{
+				return Fail("ReflectShader: unsupported sampler in its register space: " + resource.name);
+			}
+
 			resource.kind = ShaderResourceKind::Sampler;
 			resource.stages = stages;
 			metadata.resources.push_back(std::move(resource));
@@ -408,14 +433,20 @@ Result ReflectBindings(
 			ShaderResourceBinding resource;
 			resource.name = bindDesc.Name;
 			resource.binding = bindDesc.BindPoint;
+			resource.registerSpace = bindDesc.Space;
 			resource.kind = ShaderResourceKind::StructuredBuffer;
 			resource.stages = stages;
 			resource.elementStride = bindDesc.NumSamples;
 
-			// t15 has already used by Renderer for shadow map texture.
-			if (resource.binding == 15 || resource.name.starts_with("Renderer"))
+			const bool isSpotLights = resource.name == "RendererSpotLights" && resource.binding == kSpotLightsRegister &&
+				resource.elementStride == sizeof(SpotLightGpuData);
+			const bool isSpotShadows = resource.name == "RendererSpotShadows" && resource.binding == kSpotShadowsRegister &&
+				resource.elementStride == sizeof(SpotShadowGpuData);
+			const bool allowed = resource.registerSpace == kRendererRegisterSpace ?
+				(isSpotLights || isSpotShadows) : !resource.name.starts_with("Renderer");
+			if (!allowed)
 			{
-				return Fail("ReflectShader: reserved StructuredBuffer name or register.");
+				return Fail("ReflectShader: unsupported StructuredBuffer in its register space: " + resource.name);
 			}
 
 			if (resource.elementStride == 0)
@@ -655,7 +686,7 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 				candidate.constants.begin(), candidate.constants.end(),
 				[&](const auto& x)
 				{
-					return x.binding == cb.binding;
+					return x.binding == cb.binding && x.registerSpace == cb.registerSpace;
 				});
 
 			if (found == candidate.constants.end())
@@ -701,7 +732,8 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 
 				// When sharing the register on both VS and PS,
 				// the name of its binding need to be same to avoid collision when they are merged.
-				const bool sameRegister = vertexBind.binding == pixelBind.binding;
+				const bool sameRegister = vertexBind.binding == pixelBind.binding &&
+					vertexBind.registerSpace == pixelBind.registerSpace;
 				const bool sameName = vertexBind.name == pixelBind.name;
 				
 				if (sameRegister != sameName)
@@ -744,7 +776,7 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 
 	for (const auto& cb : candidate.constants)
 	{
-		if (cb.binding == kMaterialConstantRegister)
+		if (cb.registerSpace == 0 && cb.binding == kMaterialConstantRegister)
 		{
 			for (const auto& var : cb.variables)
 			{
@@ -759,10 +791,7 @@ Result MergeMetadata(const ShaderMetadata& vertex, const ShaderMetadata* pixel, 
 	// Detect duplicate resource names in the common schema (binding 5) and resource names.
 	for (const auto& bind : candidate.resources)
 	{
-		if (bind.kind != ShaderResourceKind::Sampler &&
-			((bind.name.starts_with("Renderer") &&
-			  bind.name != "RendererShadowMap") ||
-			  !names.insert(bind.name).second))
+		if (bind.registerSpace == 0 && bind.kind != ShaderResourceKind::Sampler && !names.insert(bind.name).second)
 		{
 			return {false, "MergeMetadata: duplicate resource name '" + bind.name + "' in common schema."};
 		}

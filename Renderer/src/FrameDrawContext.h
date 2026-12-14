@@ -50,10 +50,17 @@ public:
 		std::size_t& drawnObjects) noexcept;
 
 	Result PrepareSceneImages(const RenderView& view, SceneOutputImages*& images, Result& shadowPreparation);
+	
 	backend::DepthTexture& DisabledShadow() noexcept;
+	backend::DepthTexture& DisabledSpotShadow() noexcept;
+	Result PrepareSpotShadowDepth(SceneOutputImages& images);
+	void PlanSpotShadowViews();
+	std::span<const SpotShadowView> SpotShadowViews() const noexcept { return m_spotShadowViews; }
+	std::size_t OmittedSpotShadows() const noexcept { return m_omittedSpotShadows; }
 	backend::DepthTexture* SceneDepth(SceneOutputImages& images) noexcept;
-	void ReportViewFailure(ViewId viewId, const std::string& stage, const std::string& message);
 	PipelineHandle ShadowPipeline() const noexcept;
+
+	void ReportViewFailure(ViewId viewId, const std::string& stage, const std::string& message);
 
 	// Explicit auxiliary indices bypass automatic View membership selection.
 	// They still use the identical resource validation and fallback resolution.
@@ -100,6 +107,10 @@ public:
 		std::uint64_t& constantBytes,
 		std::uint64_t& descriptors);
 
+	Result PrepareSpotLights();
+	D3D12_GPU_DESCRIPTOR_HANDLE SpotLightsSrv() const noexcept { return m_spotLightsSrv; }
+	D3D12_GPU_DESCRIPTOR_HANDLE SpotShadowsSrv() const noexcept { return m_spotShadowsSrv; }
+
 	Result ResolveSample(
 		std::span<const MaterialParameter> parameters,
 		const ShaderResourceBinding& requirement,
@@ -130,7 +141,18 @@ private:
 	backend::DepthTexture& m_depth;
 	graph::FrameResourceBindings& m_bindings;
 	std::vector<DrawDiagnostic>& m_diagnostics;
+
 	std::size_t& m_drawnObjects;
+
+	bool m_spotLightsRequired = false;
+	bool m_spotShadowsRequired = false;
+	D3D12_GPU_DESCRIPTOR_HANDLE m_spotLightsSrv{};
+	D3D12_GPU_DESCRIPTOR_HANDLE m_spotShadowsSrv{};
+	std::vector<SpotShadowView> m_spotShadowViews;
+	std::size_t m_omittedSpotShadows = 0;
+
+private:
+	Result PrepareSpotShadowData();
 };
 
 } // namespace rendering::detail

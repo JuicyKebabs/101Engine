@@ -207,10 +207,10 @@ Component* Actor::AddComponentImmediate(std::unique_ptr<Component> component, st
 	// Normalize storage of pending components before adding the new component
 	AttachPendingComponents();
 
-	// Prepare the capacity in the RenderSystem for the new component if it is a RendererComponent
+	// Reserve render registrations before the component's attach callback.
 	if (m_pOwner)
 	{
-		m_pOwner->PrepareRendererAttachment(*this, *component, 1);
+		m_pOwner->PrepareRenderingComponentAttachment(*this, *component, 1);
 	}
 
 	// Get components of the same type
@@ -601,10 +601,10 @@ void Actor::AttachPendingComponents()
 		return;
 	}
 
-	// Prepare the capacity in the RenderSystem for the new components if they are RendererComponents
+	// Reserve render registrations before the components' attach callbacks.
 	for (const auto& pending : m_pendingComponents)
 	{
-		m_pOwner->PrepareRendererAttachment(*this, *pending.instance, m_pendingComponents.size());
+		m_pOwner->PrepareRenderingComponentAttachment(*this, *pending.instance, m_pendingComponents.size());
 	}
 
 	const std::size_t firstAttached = m_componentPtrs.size();

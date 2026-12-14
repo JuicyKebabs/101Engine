@@ -8,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -16,6 +17,7 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace rendering::assets
@@ -577,14 +579,43 @@ Result MakePackagedShaderPath(const ShaderCompileDesc& desc, const Path& directo
 	return {};
 }
 
+Path CacheIoPath(const Path& filePath, std::error_code& error)
+{
+	Path absolute = filePath.is_absolute() ? filePath : std::filesystem::absolute(filePath, error);
+	if (error)
+	{
+		return {};
+	}
+
+	absolute.make_preferred();
+	if (absolute.native().starts_with(LR"(\\?\)") || absolute.native().starts_with(LR"(\\.\)"))
+	{
+		return absolute;
+	}
+
+	absolute = absolute.lexically_normal();
+	const auto& native = absolute.native();
+	if (native.starts_with(LR"(\\)"))
+	{
+		return Path(LR"(\\?\UNC\)" + native.substr(2));
+	}
+	return Path(LR"(\\?\)" + native);
+}
+
 // Load the cached .bin file and verify its integrity using the SHA-256 digest stored in the first 32 bytes of the file.
 // Cached file is consist of the first 32 bytes as the SHA-256 digest of the bytecode, followed by the actual DXIL bytecode.
 // This function compare the stored digest with the computed digest of the DXIL bytecode
 // to ensure that the cached file has not been tampered with or corrupted.
 bool LoadCachedBytecode(const Path& filePath, std::vector<std::byte>& bytecode)
 {
-	// Load the cached bytecode from the specified file path.
-	std::ifstream file(filePath, std::ios::binary | std::ios::ate);
+	std::error_code error;
+	const Path ioPath = CacheIoPath(filePath, error);
+	if (error)
+	{
+		return false;
+	}
+
+	std::ifstream file(ioPath, std::ios::binary | std::ios::ate);
 
 	if (!file)
 	{
@@ -622,67 +653,95 @@ bool LoadCachedBytecode(const Path& filePath, std::vector<std::byte>& bytecode)
 
 // Save the DXIL bytecode to a cache file(.bin) with a SHA-256 digest for integrity verification.
 // First 32 bytes are the SHA-256 digest of the bytecode, followed by the DXIL bytecode.
-bool SaveCachedBytecode(const Path& filePath, std::span<const std::byte> bytecode)
+Result SaveCachedBytecode(const Path& filePath, std::span<const std::byte> bytecode)
 {
-	Digest digest{};
-
-	if (bytecode.size() > MaxCacheBytecodeSize || !HashBytes(bytecode, digest))
+	const auto failed = [](std::string message, const Path& path, std::error_code error = {})
 	{
-		return false;
+		message = "Shader Compiler: " + message + " at " + Utf8(path);
+		if (error)
+		{
+			message += " (" + std::string(error.category().name()) + " error " + std::to_string(error.value()) + ")";
+		}
+		return Failure(std::move(message));
+	};
+
+	Digest digest{};
+	if (bytecode.size() > MaxCacheBytecodeSize)
+	{
+		return failed("Shader bytecode exceeds the cache size limit", filePath);
+	}
+	if (!HashBytes(bytecode, digest))
+	{
+		return failed("Failed to hash shader bytecode", filePath);
 	}
 
 	std::error_code error;
-	std::filesystem::create_directories(filePath.parent_path(), error);
-
+	const Path ioPath = CacheIoPath(filePath, error);
 	if (error)
 	{
-		return false;
+		return failed("Failed to resolve shader cache path", filePath, error);
+	}
+
+	const Path directory = ioPath.parent_path();
+	std::filesystem::create_directories(directory, error);
+	if (error)
+	{
+		return failed("Failed to create shader cache directory", directory, error);
 	}
 
 	std::array<unsigned char, 16> randomBytes{};
-	auto status = BCryptGenRandom(
-		nullptr, 
+	const auto status = BCryptGenRandom(
+		nullptr,
 		randomBytes.data(),
 		static_cast<ULONG>(randomBytes.size()),
 		BCRYPT_USE_SYSTEM_PREFERRED_RNG);
-
 	if (!BCRYPT_SUCCESS(status))
 	{
-		return false;
+		return failed("Failed to generate a shader cache temporary filename (NTSTATUS " +
+			std::to_string(status) + ")", filePath);
 	}
 
-	// Write to a temporary file first to avoid leaving a corrupted cache file if the write fails.
-	const Path temporary = filePath.parent_path() / (Hex(randomBytes) + ".tmp");
+	// Write to a temporary file before replacing the existing bytecode.
+	const Path temporary = directory / (Hex(randomBytes) + ".tmp");
+	errno = 0;
 	std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-
 	if (!file)
 	{
-		return false;
+		const std::error_code openError(errno, std::generic_category());
+		return failed("Failed to open temporary shader bytecode", temporary, openError);
 	}
 
+	errno = 0;
 	file.write(reinterpret_cast<const char*>(digest.data()), static_cast<std::streamsize>(digest.size()));
-	file.write(reinterpret_cast<const char*>(bytecode.data()), static_cast<std::streamsize>(bytecode.size()));
-	file.close();
-
+	if (file)
+	{
+		file.write(reinterpret_cast<const char*>(bytecode.data()), static_cast<std::streamsize>(bytecode.size()));
+	}
 	if (!file)
 	{
+		const std::error_code writeError(errno, std::generic_category());
+		file.close();
 		std::filesystem::remove(temporary, error);
-		return false;
+		return failed("Failed to write temporary shader bytecode", temporary, writeError);
 	}
 
-	// Move the temporary file to the final cache file path, replacing any existing file.
-	BOOL moved = MoveFileExW(
-		temporary.c_str(),
-		filePath.c_str(),
-		MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-
-	if (file && moved)
+	errno = 0;
+	file.close();
+	if (!file)
 	{
-		return true;
+		const std::error_code closeError(errno, std::generic_category());
+		std::filesystem::remove(temporary, error);
+		return failed("Failed to close temporary shader bytecode", temporary, closeError);
 	}
 
+	if (MoveFileExW(temporary.c_str(), ioPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+	{
+		return {};
+	}
+
+	const std::error_code moveError(static_cast<int>(GetLastError()), std::system_category());
 	std::filesystem::remove(temporary, error);
-	return false;
+	return failed("Failed to replace shader bytecode", filePath, moveError);
 }
 
 }
@@ -896,9 +955,9 @@ ShaderCompileResult CompileShader(const ShaderCompileDesc& desc)
 			AppendDiagnostic(output.diagnostics, "Shader Compiler : Shader cache skipped because the dependencies changed after preprocessing.");
 		}
 		// If the dependencies match, attempt to save the compiled bytecode to the cache file for future use.
-		else if (!SaveCachedBytecode(cacheFile, output.bytecode))
+		else if (const Result saved = SaveCachedBytecode(cacheFile, output.bytecode); !saved.IsSuccess())
 		{
-			AppendDiagnostic(output.diagnostics, "Shader Compiler : Failed to save shader cache.");
+			AppendDiagnostic(output.diagnostics, saved.message);
 		}
 	}
 
@@ -927,10 +986,7 @@ ShaderCompileResult BakePackagedShaderStage(
 		return output;
 	}
 
-	if (!SaveCachedBytecode(filePath, output.bytecode))
-	{
-		output.result = Failure("Shader Compiler: Failed to save packaged shader.");
-	}
+	output.result = SaveCachedBytecode(filePath, output.bytecode);
 
 	return output;
 }

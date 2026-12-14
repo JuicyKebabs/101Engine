@@ -14,6 +14,7 @@ class SkinnedMeshRenderer;
 class SpriteRenderer;
 class UIRenderer;
 class RendererComponent;
+class SpotLightComponent;
 struct CameraInfo;
 
 enum class RenderSpaceFilter
@@ -51,14 +52,17 @@ public:
 	void Register(SkinnedMeshRenderer* renderer);
 	void Register(SpriteRenderer* renderer);
 	void Register(UIRenderer* renderer);
+	void Register(SpotLightComponent* light);
 
 	void Unregister(MeshRenderer* renderer);
 	void Unregister(SkinnedMeshRenderer* renderer);
 	void Unregister(SpriteRenderer* renderer);
 	void Unregister(UIRenderer* renderer);
+	void Unregister(SpotLightComponent* light);
 
 	void PrepareRegistrationCapacity(std::size_t additionalComponents);
 	void PrepareRegistrationCapacity(const RendererComponent& renderer, std::size_t additionalRenderers);
+	void PrepareSpotLightRegistrationCapacity(std::size_t additionalLights);
 	
 	void FlushRegisters();
 
@@ -77,10 +81,13 @@ public:
 	const std::vector<ExtractedObjectRecord>& GetExtractedObjects() const noexcept { return m_records; }
 
 private:
+	rendering::LightData CollectLights(const DirectionalLight& light) const;
+
 	SceneBase* m_scene = nullptr;
 	std::vector<MeshRenderer*> m_meshRenderers;
 	std::vector<SkinnedMeshRenderer*> m_skinnedMeshRenderers;
 	std::vector<SpriteRenderer*> m_spriteRenderers;
 	std::vector<UIRenderer*> m_uiRenderers;
+	std::vector<SpotLightComponent*> m_spotLights;
 	std::vector<ExtractedObjectRecord> m_records;
 };

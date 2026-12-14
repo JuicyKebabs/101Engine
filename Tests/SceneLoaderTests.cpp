@@ -4,6 +4,7 @@
 #include "Engine/Component/Camera.h"
 #include "Engine/Component/MeshRenderer.h"
 #include "Engine/Component/RectTransform.h"
+#include "Engine/Component/SpotLightComponent.h"
 #include "Engine/Component/SpriteRenderer.h"
 #include "Engine/Component/Transform.h"
 #include "Engine/Core/GUID/GuidGenerator.h"
@@ -18,6 +19,7 @@
 #include "Engine/UI/UIImage.h"
 #include "nlohmann/json.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -470,6 +472,36 @@ namespace
 		Actor* child = source.AddChildActor(std::move(childOwned), camera->GetHandle());
 		const Guid cameraGuid = camera->GetGuid();
 		const Guid childGuid = child->GetGuid();
+		auto* defaultSpotLight = camera->AddComponent<SpotLightComponent>();
+		auto* editedSpotLight = child->AddComponent<SpotLightComponent>();
+		json defaultLightData;
+		const bool savedDefaults = defaultSpotLight && defaultSpotLight->Serialize(defaultLightData);
+		Check(savedDefaults && defaultLightData["castShadow"] == false,
+			"New SpotLightComponent defaults to casting no shadow");
+
+		json editedLightData = {
+			{ "name", "Fill" },
+			{ "color", { 0.25, 0.5, 0.75 } },
+			{ "intensity", 2.5 },
+			{ "range", 0.0625 },
+			{ "innerConeAngle", 50.0 },
+			{ "outerConeAngle", 60.0 },
+			{ "castShadow", true },
+			{ "shadowNearPlane", 0.03125 },
+			{ "shadowBias", 0.0009765625 }
+		};
+		Check(editedSpotLight && editedSpotLight->Deserialize(editedLightData),
+			"SpotLightComponent validates combined property values after applying all fields");
+
+		if (editedSpotLight)
+		{
+			json invalidLightData = editedLightData;
+			invalidLightData["outerConeAngle"] = editedLightData["innerConeAngle"];
+			Check(!editedSpotLight->Deserialize(invalidLightData), "Equal cone half angles are rejected");
+			invalidLightData = editedLightData;
+			invalidLightData["shadowNearPlane"] = editedLightData["range"];
+			Check(!editedSpotLight->Deserialize(invalidLightData), "Shadow near plane must be less than range");
+		}
 
 		TemporarySceneFile file(std::string(".roundtrip.scene"));
 		Check(SceneWriter::SaveScene(file.String(), &source),
@@ -488,6 +520,46 @@ namespace
 		Check(restored && restored->GetCameraSystem()->GetMainCamera() != nullptr,
 			"Writer-loader round trip configures the main camera");
 
+		const auto* restoredDefault = restoredCamera ? restoredCamera->GetComponentByClass<SpotLightComponent>() : nullptr;
+		const auto* restoredEdited = restoredChild ? restoredChild->GetComponentByClass<SpotLightComponent>() : nullptr;
+		json actualDefault;
+		json actualEdited;
+		Check(restoredDefault && restoredDefault->Serialize(actualDefault) && actualDefault == defaultLightData,
+			"Writer-loader round trip preserves the default SpotLightComponent");
+		Check(restoredEdited && restoredEdited->Serialize(actualEdited) && actualEdited == editedLightData,
+			"Writer-loader round trip preserves all edited SpotLightComponent properties after rejected edits");
+
+		if (restored)
+		{
+			restored->SetViewportSize(64, 64);
+			rendering::FrameRenderData frame;
+			rendering::ViewOutput output;
+			CameraInfo cameraInfo;
+			const auto appended = restored->AppendRenderData(frame, output, &cameraInfo);
+			Check(appended.IsSuccess() && frame.lights.spotLights.size() == 2,
+				"Scene publication registers both restored SpotLightComponents for extraction");
+
+			for (const rendering::SpotLight& light : frame.lights.spotLights)
+			{
+				if (!light.castShadows)
+				{
+					continue;
+				}
+
+				const bool colorMatches = light.color.x == 0.25f && light.color.y == 0.5f && light.color.z == 0.75f;
+				const bool distancesMatch = light.range == 0.0625f && light.shadowNearPlane == 0.03125f;
+				const bool anglesMatch = light.innerConeAngleDegrees == 50.0f && light.outerConeAngleDegrees == 60.0f;
+				const bool colorAndIntensityMatch = colorMatches && light.intensity == 2.5f;
+				Check(colorAndIntensityMatch && distancesMatch && anglesMatch,
+					"FrameRenderData receives the authored SpotLightComponent settings");
+				Check(light.shadowBias == 0.0009765625f, "FrameRenderData receives the authored shadow bias");
+			}
+
+			const auto shadowCasterCount = std::count_if(frame.lights.spotLights.begin(), frame.lights.spotLights.end(),
+				[](const rendering::SpotLight& light) { return light.castShadows; });
+			Check(shadowCasterCount == 1, "FrameRenderData receives each restored light's Cast Shadow setting");
+		}
+
 		DirectionalLight invalidLight = source.GetDirectionalLight();
 		invalidLight.intensity = std::numeric_limits<float>::infinity();
 		source.SetDirectionalLight(invalidLight);
@@ -495,6 +567,78 @@ namespace
 		Check(!SceneWriter::SerializeScene(&source, unchanged) &&
 			unchanged == json{ { "sentinel", true } },
 			"SceneWriter rejects non-finite settings without modifying its output");
+	}
+
+	void TestSpotLightExtractionLifecycle()
+	{
+		SceneBase scene;
+		scene.Initialize(TestEngineContext());
+		scene.SetViewportSize(64, 64);
+		Actor* parent = scene.AddRootActor(ActorFactory::CreateEmptyActor(
+			Actor::InitDesc(true, TAG_NONE, "Light parent")));
+		Actor* child = scene.AddChildActor(ActorFactory::CreateEmptyActor(
+			Actor::InitDesc(true, TAG_NONE, "Light child")), parent->GetHandle());
+		Component* light = scene.AddActorComponentImmediate(child, std::make_unique<SpotLightComponent>(), 0);
+		Check(light != nullptr, "Immediate attachment registers a SpotLightComponent");
+		if (!light)
+		{
+			return;
+		}
+
+		Transform* transform = parent->GetComponentByClass<Transform>();
+		const Vector3 position{ 3.0f, 4.0f, 5.0f };
+		const Vector3 rotation{ 0.0f, 90.0f, 0.0f };
+		const Vector3 scale{ -2.0f, 3.0f, -4.0f };
+		transform->SetLocalPosition(position);
+		transform->SetLocalRotationEulerDeg(rotation);
+		transform->SetLocalScale(scale);
+		scene.EditorUpdate(0.0f);
+
+		CameraInfo camera;
+		rendering::ViewOutput output;
+		RenderViewPolicy worldViewPolicy;
+		const auto extract = [&](const RenderViewPolicy& policy)
+		{
+			rendering::FrameRenderData frame;
+			const auto result = scene.AppendRenderData(frame, output, &camera, policy);
+			Check(result.IsSuccess(), "Scene extracts lighting without a GPU context");
+			return frame;
+		};
+
+		auto frame = extract(worldViewPolicy);
+		Check(frame.lights.directionalLight.has_value() && frame.lights.spotLights.size() == 1,
+			"World extraction includes directional lighting and the attached SpotLightComponent");
+		if (frame.lights.spotLights.size() == 1)
+		{
+			const rendering::SpotLight& spotLight = frame.lights.spotLights.front();
+			const Vector3 expectedDirection = Vector3::Right();
+			Check((spotLight.position - position).Length() < 1e-5f &&
+				(spotLight.direction - expectedDirection).Length() < 1e-5f && spotLight.range == 10.0f,
+				"SpotLightComponent inherits world position and rotation while ignoring scale for direction and range");
+		}
+
+		const auto secondView = scene.AppendRenderData(frame, output, &camera, worldViewPolicy, 3, 4);
+		Check(secondView.IsSuccess() && frame.lights.spotLights.size() == 1,
+			"Appending another Scene View does not duplicate the shared lights");
+
+		RenderViewPolicy canvasPreview;
+		canvasPreview.canvasPreview = true;
+		Check(extract(canvasPreview).lights.spotLights.empty(), "Canvas preview does not extract world lights");
+
+		parent->SetActive(false);
+		Check(extract(worldViewPolicy).lights.spotLights.empty(), "Inactive ancestors suppress their child lights");
+		parent->SetActive(true);
+		Check(extract(worldViewPolicy).lights.spotLights.size() == 1, "Reactivation enables extraction without reattaching the light");
+
+		Check(scene.RemoveActorComponentImmediate(child, light), "Immediate removal detaches the light");
+		Check(extract(worldViewPolicy).lights.spotLights.empty(), "A detached light is absent from the next submission");
+		Check(child->AddComponent<SpotLightComponent>() != nullptr,
+			"Ordinary component addition registers a replacement light");
+		Check(extract(worldViewPolicy).lights.spotLights.size() == 1, "The replacement light is extracted once");
+		Check(scene.RemoveActor(child), "Actor destruction marks the light's owner for removal");
+		Check(extract(worldViewPolicy).lights.spotLights.empty(), "A light is omitted while its Actor awaits destruction");
+		scene.EditorUpdate(0.0f);
+		Check(extract(worldViewPolicy).lights.spotLights.empty(), "Actor teardown removes the light registration");
 	}
 
 	void TestVersion3TransformDataRoundTrip()
@@ -1049,6 +1193,7 @@ int main()
 	TestMissingParentRejection();
 	TestHierarchyCycleRejection();
 	TestWriterLoaderRoundTrip();
+	TestSpotLightExtractionLifecycle();
 	TestVersion3TransformDataRoundTrip();
 	TestVersion3RectTransformWithoutBaseTransform();
 	TestVersion3TransformValidation();

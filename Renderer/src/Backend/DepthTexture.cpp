@@ -8,7 +8,8 @@ Result DepthTexture::Ensure(
 	ID3D12Device* device,
 	UINT width,
 	UINT height,
-	bool allowSampling)
+	bool allowSampling,
+	UINT arraySize)
 {
 	if (!device)
 	{
@@ -20,12 +21,23 @@ Result DepthTexture::Ensure(
 		return { false, "DepthTexture: width and height must be non-zero." };
 	}
 
+	const bool isArray = arraySize != 0;
+
+	if (arraySize > D3D12_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION || (isArray && !allowSampling))
+	{
+		return {false, "DepthTexture: invalid sampled depth array."};
+	}
+
+	const UINT sliceCount = isArray ? arraySize : 1;
+
 	// Reconstruction is not supported.
 	if (m_resource)
 	{
 		auto desc = m_resource->GetDesc();
 
-		if (desc.Width != width || desc.Height != height || allowSampling != AllowsSampling())
+		const bool sameExtent = desc.Width == width && desc.Height == height && desc.DepthOrArraySize == sliceCount;
+		
+		if (!sameExtent || allowSampling != AllowsSampling() || m_isArray != isArray)
 		{
 			return { false, "DepthTexture: existing resource dimensions do not match requested dimensions." };
 		}
@@ -40,7 +52,7 @@ Result DepthTexture::Ensure(
 	resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
 	resourceDesc.Width = width;
 	resourceDesc.Height = height;
-	resourceDesc.DepthOrArraySize = 1;
+	resourceDesc.DepthOrArraySize = static_cast<UINT16>(sliceCount);
 	resourceDesc.MipLevels = 1;
 	resourceDesc.Format = allowSampling ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_D32_FLOAT;
 	resourceDesc.SampleDesc.Count = 1;
@@ -74,7 +86,7 @@ Result DepthTexture::Ensure(
 	Result result = m_dsvHeap.Initialize(
 		device,
 		D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
-		1,
+		sliceCount,
 		false);
 
 	if (!result.IsSuccess())
@@ -82,18 +94,30 @@ Result DepthTexture::Ensure(
 		return result;
 	}
 
-	result = m_dsvHeap.GetCpuHandle(0, m_dsvHandle);
-
-	if (!result.IsSuccess())
+	for (UINT slice = 0; slice < sliceCount; ++slice)
 	{
-		return result;
+		D3D12_CPU_DESCRIPTOR_HANDLE handle{};
+
+		result = m_dsvHeap.GetCpuHandle(slice, handle);
+
+		if (!result.IsSuccess())
+		{
+			return result;
+		}
+
+		D3D12_DEPTH_STENCIL_VIEW_DESC viewDesc{};
+		viewDesc.Format = DXGI_FORMAT_D32_FLOAT;
+		viewDesc.ViewDimension = isArray ? D3D12_DSV_DIMENSION_TEXTURE2DARRAY : D3D12_DSV_DIMENSION_TEXTURE2D;
+
+		if (isArray)
+		{
+			viewDesc.Texture2DArray.FirstArraySlice = slice;
+			viewDesc.Texture2DArray.ArraySize = 1;
+		}
+
+		device->CreateDepthStencilView(resource.Get(), &viewDesc, handle);
 	}
 
-	D3D12_DEPTH_STENCIL_VIEW_DESC viewDesc{};
-	viewDesc.Format = DXGI_FORMAT_D32_FLOAT;
-	viewDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-		
-	device->CreateDepthStencilView(resource.Get(), &viewDesc, m_dsvHandle);
 	hr = device->GetDeviceRemovedReason();
 
 	if (FAILED(hr))
@@ -127,9 +151,19 @@ Result DepthTexture::Ensure(
 		D3D12_SHADER_RESOURCE_VIEW_DESC sampleDescription;
 		sampleDescription = {};
 		sampleDescription.Format = DXGI_FORMAT_R32_FLOAT;
-		sampleDescription.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 		sampleDescription.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-		sampleDescription.Texture2D.MipLevels = 1;
+
+		if (isArray)
+		{
+			sampleDescription.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+			sampleDescription.Texture2DArray.ArraySize = sliceCount;
+			sampleDescription.Texture2DArray.MipLevels = 1;
+		}
+		else
+		{
+			sampleDescription.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+			sampleDescription.Texture2D.MipLevels = 1;
+		}
 
 		device->CreateShaderResourceView(resource.Get(), &sampleDescription, m_srvHandle);
 
@@ -142,7 +176,22 @@ Result DepthTexture::Ensure(
 	}
 
 	m_resource = std::move(resource);
+	m_sliceCount = sliceCount;
+	m_isArray = isArray;
+
 	return {};
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE DepthTexture::Dsv(UINT slice) const noexcept
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE handle{};
+	if (slice < m_sliceCount)
+	{
+		// The heap and all slice descriptors are immutable after Ensure succeeds.
+		(void)m_dsvHeap.GetCpuHandle(slice, handle);
+	}
+
+	return handle;
 }
 
 }

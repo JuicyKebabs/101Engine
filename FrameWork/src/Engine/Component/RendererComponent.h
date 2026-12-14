@@ -1,8 +1,11 @@
 #pragma once
 #include <cstdint>
+#include <string_view>
+#include <vector>
 #include "Component.h"
 #include "Engine/Core/Math/Math.h"
 #include "Engine/Graphics/RenderData.h"
+#include "Renderer/DrawTypes.h"
 
 class Canvas;
 
@@ -54,6 +57,9 @@ public:
 		m_color = color;
 		m_isProxyDirty = true;
 	}
+	// Set a runtime override for this component. The last value for each name wins.
+	void SetMaterialParameter(std::string_view name, rendering::MaterialValue value);
+
 	virtual void SetGoverningCanvas(Canvas* canvas)
 	{
 		m_pGoverningCanvas = canvas;
@@ -72,6 +78,10 @@ public:
 	// Getters
 	bool GetVisible() const { return m_isVisible; }
 	Vector4 GetColor() const { return m_color; }
+	const std::vector<rendering::MaterialParameter>& GetMaterialParameterOverrides() const
+	{
+		return m_materialParameterOverrides;
+	}
 	virtual bool IsVisible() const;
 	virtual bool IsConfigured() const { return false; }	// Check if the renderer has been configured with necessary resources
 	Canvas* GetGoverningCanvas() const { return m_pGoverningCanvas; }
@@ -98,6 +108,8 @@ protected:
 	void CheckIfTransformChanged();
 
 private:
+	std::vector<rendering::MaterialParameter> m_materialParameterOverrides;
+
 	// Pointer to the governing Canvas component (if any) for this renderer
 	// This is used to determine the rendering pass if this renderer is part of a UI hierarchy
 	Canvas* m_pGoverningCanvas = nullptr;

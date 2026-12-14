@@ -35,6 +35,48 @@ Result ValidateLight(const DirectionalLight& light)
 	return {};
 }
 
+Result ValidateLight(const SpotLight& light)
+{
+	if (!Finite(light.position) || !Finite(light.direction) || !Finite(light.color))
+	{
+		return Fail("ValidateFrameInputs: SpotLight position, direction and color must be finite.");
+	}
+
+	const float directionLengthSquared = light.direction.Dot(light.direction);
+	if (std::abs(directionLengthSquared - 1.0f) > 1e-4f)
+	{
+		return Fail("ValidateFrameInputs: SpotLight direction must have unit length.");
+	}
+
+	const bool nonnegativeColor = light.color.x >= 0 && light.color.y >= 0 && light.color.z >= 0;
+	const bool nonnegativeIntensity = std::isfinite(light.intensity) && light.intensity >= 0;
+	if (!nonnegativeColor || !nonnegativeIntensity)
+	{
+		return Fail("ValidateFrameInputs: SpotLight color and intensity must be finite and nonnegative.");
+	}
+
+	const bool validRange = std::isfinite(light.range) && light.range > 0;
+	const bool validNearPlane = light.shadowNearPlane > 0 && light.shadowNearPlane < light.range;
+	if (!validRange || !validNearPlane)
+	{
+		return Fail("ValidateFrameInputs: SpotLight requires finite distances with 0 < shadow near plane < range.");
+	}
+
+	const bool validConeAngles = light.innerConeAngleDegrees >= 0 &&
+		light.innerConeAngleDegrees < light.outerConeAngleDegrees && light.outerConeAngleDegrees < 90;
+	if (!validConeAngles)
+	{
+		return Fail("ValidateFrameInputs: SpotLight requires 0 <= inner angle < outer angle < 90 degrees.");
+	}
+
+	if (!std::isfinite(light.shadowBias) || light.shadowBias < 0)
+	{
+		return Fail("ValidateFrameInputs: SpotLight shadow bias must be finite and nonnegative.");
+	}
+
+	return {};
+}
+
 Result ValidatePipelineDesc(const PipelineDesc& desc)
 {
 	if (desc.blend != BlendMode::Opaque && desc.blend != BlendMode::Alpha)
@@ -363,13 +405,22 @@ Result ValidateFrameInputs(const FrameRenderData& data)
 	}
 
 	// Validate the value of optional directional light.
-	if (data.directionalLight.has_value())
+	if (data.lights.directionalLight.has_value())
 	{
-		auto checked = ValidateLight(data.directionalLight.value());
+		const Result checked = ValidateLight(*data.lights.directionalLight);
 
 		if (!checked.IsSuccess())
 		{
 			return {false, "ValidateFrameInputs : invalid Frame light input"};
+		}
+	}
+
+	for (const SpotLight& light : data.lights.spotLights)
+	{
+		const Result checked = ValidateLight(light);
+		if (!checked.IsSuccess())
+		{
+			return checked;
 		}
 	}
 
@@ -732,7 +783,7 @@ Result DrawResources::ValidateStructuredBuffers(
 {
 	for (const auto& resource : layout.resources)
 	{
-		if (resource.kind != ShaderResourceKind::StructuredBuffer)
+		if (resource.kind != ShaderResourceKind::StructuredBuffer || resource.registerSpace == kRendererRegisterSpace)
 		{
 			continue;
 		}
@@ -1002,7 +1053,7 @@ Result DrawResources::ResolveDrawInputs(
 	// Validate logical inputs without retaining packed GPU bytes for every Object.
 	for (const auto& buffer : selected.pipeline->layout.constants)
 	{
-		if (buffer.binding != kMaterialConstantRegister && buffer.binding != kPassDrawConstantRegister)
+		if (buffer.registerSpace == kRendererRegisterSpace)
 		{
 			continue;
 		}

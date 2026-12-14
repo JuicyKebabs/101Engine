@@ -96,6 +96,7 @@ struct ShaderConstantBuffer
 	std::uint32_t binding = 0;				// Register number (e.g., b0, b1, etc.)
 	std::uint32_t size = 0;					// Total size in bytes of the constant buffer, including padding.
 	std::vector<ShaderVariable> variables;	// List of variables in the constant buffer.
+	std::uint32_t registerSpace = 0;
 };
 
 // Declaration of resources which can be reflected from HLSL. 
@@ -103,7 +104,8 @@ enum class ShaderResourceKind
 {
 	Texture2D,
 	StructuredBuffer,
-	Sampler
+	Sampler,
+	Texture2DArray
 };
 
 struct ShaderResourceBinding
@@ -114,6 +116,7 @@ struct ShaderResourceBinding
 	ShaderStages stages = ShaderStages::None;					// Shader stages that use this resource binding.
 
 	std::uint32_t elementStride = 0; // Reflected byte stride for a StructuredBuffer
+	std::uint32_t registerSpace = 0;
 };
 
 enum class VertexComponentType

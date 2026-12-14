@@ -378,7 +378,7 @@ private:
 		const RenderObject& object,
 		const DrawInputs& inputs,
 		FrameDrawContext& drawContext,
-		std::array<backend::ConstantAllocation, 4>& commonAllocations,
+		std::array<backend::ConstantAllocation, kLightInformationRegister + 1>& commonAllocations,
 		DrawCommand& command);
 
 	Result PrepareSrvBindings(
