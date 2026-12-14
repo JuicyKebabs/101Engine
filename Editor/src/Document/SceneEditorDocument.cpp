@@ -21,7 +21,7 @@ SceneEditorDocument::SceneEditorDocument(
 	// EditorUpdate. Synchronize the new hierarchy before exposing it to drawing.
 	// EditorUpdate only flushes Transform/Collider/Camera and deferred deletion;
 	// it does not Start or advance gameplay. Ordinary per-Frame edit timing stays
-	// in EditorApp::Update and is deliberately not moved here.
+	// in SceneEditorModule::Update and is deliberately not moved here.
 	if (m_scene)
 	{
 		m_scene->EditorUpdate(0.0f);

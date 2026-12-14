@@ -1,4 +1,4 @@
-#include "UI/EditorTheme.h"
+#include "EditorCore/EditorTheme.h"
 #include <filesystem>
 #include "Engine/Core/Debug/Debug.h"
 #include "imgui.h"
@@ -30,7 +30,7 @@ namespace
 	}
 }
 
-void EditorTheme::ApplyStyle()
+void editor::theme::ApplyStyle()
 {
 	ImGui::StyleColorsDark();
 
@@ -299,7 +299,7 @@ void EditorTheme::ApplyStyle()
 		0.72f);
 }
 
-bool EditorTheme::LoadFont(
+bool editor::theme::LoadFont(
 	ImGuiIO& io,
 	const EditorFontConfig& config
 )

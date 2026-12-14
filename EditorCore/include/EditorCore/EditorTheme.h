@@ -9,27 +9,29 @@
 
 struct ImGuiIO;
 
+namespace editor::theme
+{
+
 struct EditorFontConfig
 {
 	std::string filePath;		// Path to the font file (TTF, OTF, TTC)
 	float sizePixels = 16.0f;	// Font size in pixels
 
-	// Index inside a TTC font collection
-	// Ignored by normal TTF/OTF fonts
+	// Index inside a TTC font collection.
+	// Ignored by normal TTF/OTF fonts.
 	unsigned int fontIndex = 0;
 };
 
-namespace EditorTheme
+namespace metrics
 {
-	namespace Metrics
-	{
-		inline constexpr float PropertyLabelWidth = 120.0f;	// Width of the property label in the inspector panel
-	}
+	inline constexpr float PropertyLabelWidth = 120.0f;	// Width of the property label in the inspector panel
+}
 
-	void ApplyStyle();
+void ApplyStyle();
 
-	bool LoadFont(
-		ImGuiIO& io,
-		const EditorFontConfig& config
-	);
+bool LoadFont(
+	ImGuiIO& io,
+	const EditorFontConfig& config
+);
+
 }

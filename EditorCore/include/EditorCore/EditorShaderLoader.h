@@ -5,6 +5,9 @@
 
 #include <filesystem>
 
+namespace editor
+{
+
 inline rendering::ResourceRegistrationResult<rendering::ShaderHandle> LoadAndRegisterShader(
 	rendering::Renderer& renderer,
 	const std::filesystem::path& shaderDirectory,
@@ -29,5 +32,6 @@ inline rendering::ResourceRegistrationResult<rendering::ShaderHandle> LoadAndReg
 	description.bytecode = bytes;
 
 	return renderer.RegisterShader(description);
+}
 
 }

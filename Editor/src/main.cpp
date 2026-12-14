@@ -1,7 +1,12 @@
-#include "Core/EditorApp.h"
+#include "EditorCore/EditorApplicationInstance.h"
+#include "Modules/SceneEditor/SceneEditorModule.h"
 #include "Engine/Core/Path/PathManager.h"
 #include "Engine/Core/Path/ExecutablePath.h"
+
 #include <objbase.h>
+#include <memory>
+#include <exception>
+#include <cstdlib>
 
 int WINAPI WinMain(
 	HINSTANCE,
@@ -9,7 +14,7 @@ int WINAPI WinMain(
 	LPSTR,
 	int)
 {
-	const auto executablePath = GetExecutableDirectory() / L"101Editor.exe";
+	const auto executablePath = GetExecutableDirectory() / L"101SceneEditor.exe";
 
 	if (!PathManager::Initialize(executablePath.string()))
 	{
@@ -29,16 +34,18 @@ int WINAPI WinMain(
 	}
 
 	int exitCode = EXIT_FAILURE;
-	EditorApp* app = EditorApp::GetInstance();
 
 	try
 	{
-		if (app->Initialize())
-		{
-			// Run owns the loop outcome; a renderer failure must survive the
-			// common cleanup below instead of being overwritten with success.
-			exitCode = app->Run();
-		}
+		editor::core::EditorLaunchInfo launchInfo;
+		launchInfo.windowTitle = L"101SceneEditor";
+		launchInfo.windowWidth = 1920;
+		launchInfo.windowHeight = 1080;
+		launchInfo.imguiSettings.layoutDataPath = "Saved/Editor/imgui.ini";
+		launchInfo.imguiSettings.fontConfig = {"C:/Windows/Fonts/Meiryo.ttc", 18.0f, 0};
+
+		editor::core::EditorApplicationInstance app(std::make_unique<SceneEditorModule>());
+		exitCode = app.Run(launchInfo);
 	}
 	catch (const std::exception& error)
 	{
@@ -49,8 +56,6 @@ int WINAPI WinMain(
 			MB_OK);
 	}
 
-	// Partial initialization follows the same reverse ownership order.
-	app->Terminate();
 	CoUninitialize();
 	return exitCode;
 }

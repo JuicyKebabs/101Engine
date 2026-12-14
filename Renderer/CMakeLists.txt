@@ -1,45 +1,13 @@
 include(cmake/ShaderCompiler.cmake)
 renderer_find_dxc()
 
-add_library(101Renderer SHARED
-    src/Renderer.cpp
-    src/Backend/ApiResult.cpp
-    src/Backend/Backend.cpp
-    src/Backend/Device.cpp
-    src/Backend/CommandQueue.cpp
-    src/Backend/CommandContext.cpp
-    src/Backend/DescriptorHeap.cpp
-    src/Backend/SwapChain.cpp
-    src/Backend/TextureReadbackTransfer.cpp
-    src/Math/Math.cpp
-    src/Resource/GeometryCpuData.cpp
-    src/Resource/TextureCpuData.cpp
-    src/Backend/Buffer.cpp
-    src/Backend/GeometryGpuData.cpp
-    src/Backend/TextureGpuData.cpp
-    src/Backend/FrameResources.cpp
-    src/Graph/RenderPass.cpp
-    src/Graph/RenderGraph.cpp
-    src/Graph/RenderPassContext.cpp
-    src/Graph/GraphExecutor.cpp
-    src/FrameRenderer.cpp
-    src/FrameDrawContext.cpp
-    src/Resource/ShaderData.cpp
-    src/DrawSystem.cpp
-    src/DrawCommandPreparation.cpp
-    src/FallbackResources.cpp
-    src/SceneOutputResources.cpp
-    src/Graph/FrameTextureResolver.cpp
-    src/Graph/FrameResourceBindings.cpp
-    src/Backend/RenderTargetTextureGpuData.cpp
-    src/Resource/RenderTargetTextureRegistry.cpp
-    src/Backend/DepthTexture.cpp
-    src/Backend/DrawPacket.cpp
-    src/Backend/PipelineGpu.cpp
-    src/Backend/StructuredBufferGpuData.cpp
-    src/Resource/BufferRegistry.cpp
-    src/Resource/TextureReadbackRegistry.cpp
+file(GLOB_RECURSE RENDERER_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
 )
+
+add_library(101Renderer SHARED ${RENDERER_SOURCES})
 
 target_compile_features(101Renderer PUBLIC cxx_std_20)
 target_compile_options(101Renderer PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")

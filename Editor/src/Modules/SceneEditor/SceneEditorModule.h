@@ -7,12 +7,10 @@
 #include <string>
 #include <string_view>
 
+#include "EditorCore/IEditorModule.h"
 #include "Engine/Resource/AssetManager.h"
-#include "Engine/Resource/RenderAssetResources.h"
 #include "Rendering/EditorRenderAssets.h"
-#include "Rendering/EditorImGuiAdapter.h"
 #include "Engine/ActorImprint/ActorImprintSystem.h"
-#include "Engine/Input/InputManager.h"
 #include "Engine/Core/Time/Time.h"
 #include "Engine/Core/Context/Context.h"
 #include "Engine/Scene/SceneBase.h"
@@ -31,19 +29,19 @@
 #include "UI/AssetBrowserPanel.h"
 #include "Engine/Project/ProjectSettings.h"
 
-//--------------------------------------------
-// EditorApp class
-// The main application class for the editor.
-//--------------------------------------------
+//------------------------------------------------------------
+// SceneEditorModule class
+// The scene editing module run by EditorApplicationInstance.
+//------------------------------------------------------------
 
 // Enumeration to represent the current mode of the editor (Edit or Play)
 enum class EditorMode
 {
-	Edit,   // Edit mode for editing the scene
-	Play    // Play mode for testing the game
+	Edit,	// Edit mode for editing the scene
+	Play	// Play mode for testing the game
 };
 
-class EditorApp
+class SceneEditorModule final : public editor::core::IEditorModule
 {
 	// Fixed resolution for the play viewport
 	// This should be moved to the data driven configuration in the future (e.g., from a project settings file)
@@ -51,22 +49,18 @@ class EditorApp
 	static constexpr UINT PLAY_VIEWPORT_HEIGHT = 1080;
 
 public:
-	EditorApp(const EditorApp&) = delete;
-	EditorApp& operator=(const EditorApp&) = delete;
-	EditorApp(EditorApp&&) = delete;
-	EditorApp& operator=(EditorApp&&) = delete;
+	SceneEditorModule() = default;
+	SceneEditorModule(const SceneEditorModule&) = delete;
+	SceneEditorModule& operator=(const SceneEditorModule&) = delete;
 
-	static EditorApp* GetInstance()
-	{
-		static EditorApp instance;
-		return &instance;
-	}
-
-	bool Initialize();
-	// Return the actual loop outcome so a rendering failure is not reported
-	// as a successful process exit. Terminate remains the single cleanup path.
-	int Run();
-	void Terminate();
+	bool Initialize(editor::core::EditorContext& context) override;
+	void Update(float deltaTime) override;
+	void DrawUI() override;
+	rendering::Result AppendRenderData(rendering::FrameRenderData& frame) override;
+	void OnFrameRendered(const rendering::RenderResult& result) override;
+	bool HandleWindowMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+		LRESULT& result) override;
+	void Finalize() override;
 
 private:
 	enum class EditorModeTransition
@@ -76,26 +70,14 @@ private:
 		ExitPlay
 	};
 
-	Window m_window;
-
-	// Sticky for one application run. Posting WM_QUIT alone does not unwind
-	// Update/Render, so every frame boundary also observes this stop condition.
-	// It does not own resources and does not change Edit synchronization timing.
-	bool m_renderingStopped = false;
-
-	std::unique_ptr<rendering::Renderer> m_pRenderer;
-	rendering::WindowOutputHandle m_windowOutput;
-	std::unique_ptr<RenderAssetResources> m_renderAssets;
+	editor::core::EditorContext* m_context = nullptr;
+	rendering::Renderer* m_pRenderer = nullptr; // Borrowed from EditorContext.
+	AssetManager* m_pAssetManager = nullptr;
 	std::unique_ptr<EditorRenderAssets> m_editorRenderAssets;
-	std::unique_ptr<rendering::editor::EditorImGuiAdapter> m_imguiAdapter;
 	ImTextureID m_sceneImage = ImTextureID_Invalid;
-	std::unique_ptr<AssetManager> m_pAssetManager;
 	std::unique_ptr<ActorImprintSystem> m_pActorImprintSystem;
-
-	InputManager& m_inputManager = InputManager::GetInstance();
 	TimeManager& m_timeManager = TimeManager::GetInstance();
-
-	EngineContext m_engineContext;
+	bool m_renderingStopped = false;
 
 	EditorMode m_editorMode = EditorMode::Edit; // The current mode of the editor (Edit or Play)
 	EditorModeTransition m_pendingModeTransition = EditorModeTransition::None;
@@ -126,9 +108,6 @@ private:
 	ProjectSettings m_projectSettings;
 	AssetBrowserPanel m_assetBrowserPanel;
 
-	// ImGui keeps IniFilename as a raw pointer, so the backing string must
-	// remain alive for the entire ImGui context lifetime.
-	std::string m_imguiIniPath;
 	bool m_shouldBuildDefaultDockLayout = false;
 
 	HMODULE m_hGameCodeDll = nullptr;    // Handle to the loaded game code DLL (for hot-reloading)
@@ -219,9 +198,6 @@ private:
 	void CancelRectTransformEdit();
 
 private:
-	EditorApp() = default;
-
-	bool ApplyWindowResizeRequest();
 
 	void QueueExplorerDrop(HDROP handle);
 
@@ -253,17 +229,9 @@ private:
 	bool RestoreHotReloadSnapshot();
 	void RemovePreviousGameCodeBackup();
 
-	void PrepareInstance();
-	bool InitInstance();
-	void InitImGui();
-
-	void Update(float deltaTime);
-	void Render();
-
 	rendering::Result AppendEditorViewport(rendering::FrameRenderData& frame, SceneBase* activeScene);
 	bool CheckRenderingResult(const rendering::Result& result);
 
-	void RenderImGui();
 	void RenderMainDockSpace();
 	void BuildDefaultDockLayout(unsigned int dockSpaceId);
 	void RenderHierarchyPanel();
@@ -289,7 +257,6 @@ private:
 	void PerformAssetMove(const Guid& guid, const std::filesystem::path& directory);
 	void CompleteAssetPathChange(const Guid& guid, const std::string& path);
 	
-	void ShutdownImGui();
 
 	SceneBase* GetActiveScene() const;
 	IEditorDocument* GetActiveEditDocument();

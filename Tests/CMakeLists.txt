@@ -755,7 +755,7 @@ target_include_directories(ActorImprintWorkflowTests PRIVATE
 	${CMAKE_SOURCE_DIR}/Editor/src
 	${CMAKE_SOURCE_DIR}/Framework/src
 )
-target_link_libraries(ActorImprintWorkflowTests PRIVATE 101Framework)
+target_link_libraries(ActorImprintWorkflowTests PRIVATE 101EditorCore 101Framework)
 add_test(NAME ActorImprintWorkflowTests COMMAND ActorImprintWorkflowTests)
 set_tests_properties(ActorImprintWorkflowTests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 

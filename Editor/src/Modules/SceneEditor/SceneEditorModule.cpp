@@ -1,5 +1,4 @@
 #include <windows.h>
-#include "RendererAssets/ShaderVariantCompiler.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -10,20 +9,17 @@
 #include <stdexcept>
 #include <utility>
 
-#include "Core/EditorApp.h"
+#include "SceneEditorModule.h"
 #include "Core/AssetCreationPath.h"
 #include "Core/AssetFileWorkflow.h"
 #include "Engine/Resource/BuiltinMeshAssets.h"
 #include "ActorImprint/ActorImprintAssetWorkflow.h"
 #include "Animation/AnimationClipAssetWorkflow.h"
 #include "Engine/Core/ComPtr/ComPtr.h"
-#include "Renderer/Win32WindowOutputDesc.h"
 #include "Engine/Core/Path/ExecutablePath.h"
-#include "Engine/Input/InputManager.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ImGuizmo.h"
-#include "backends/imgui_impl_win32.h"
 #include "Core/EditorScene.h"
 #include "Document/SceneEditorDocument.h"
 #include "Document/ActorImprintEditorDocument.h"
@@ -60,19 +56,10 @@
 #include "Command/TransformEditCommand.h"
 #include "Command/InstantiateActorImprintCommand.h"
 #include "ActorImprint/ActorImprintEditingContext.h"
-#include "UI/EditorTheme.h"
 #include "Engine/Actor/ActorHierarchyActivity.h"
 #include "Scene/SceneCloner.h"
 #include "Scene/SceneAssetWorkflow.h"
 #include "Engine/Project/ProjectSettings.h"
-
-#pragma comment(lib, "winmm.lib")
-
-extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
-	HWND hWnd,
-	UINT msg,
-	WPARAM wParam,
-	LPARAM lParam);
 
 static const int WINDOW_WIDTH  = 1920;
 static const int WINDOW_HEIGHT = 1080;
@@ -85,237 +72,177 @@ namespace
 #error ENGINE_BUILD_CONFIGURATION must identify the Editor build configuration.
 #endif
 
-	constexpr const char* kBuildConfiguration = ENGINE_BUILD_CONFIGURATION;
-	constexpr const char* kHotReloadScenePath = "build/_hotreload_temp.scene";
+constexpr const char* kBuildConfiguration = ENGINE_BUILD_CONFIGURATION;
+constexpr const char* kHotReloadScenePath = "build/_hotreload_temp.scene";
 
-	bool BrowseAnimationClipDirectory(
-		HWND owner,
-		const AssetManager& assets,
-		std::filesystem::path& directory,
-		std::string& diagnostic)
+bool BrowseAnimationClipDirectory(
+	HWND owner,
+	const AssetManager& assets,
+	std::filesystem::path& directory,
+	std::string& diagnostic)
+{
+	namespace fs = std::filesystem;
+	diagnostic.clear();
+
+	try
 	{
-		namespace fs = std::filesystem;
-		diagnostic.clear();
+		const fs::path root = fs::path(assets.GetAssetRoot()).lexically_normal();
+		fs::path initialDirectory;
+		std::string ignored;
 
-		try
+		if (!AssetCreationPath::ResolveDirectory(assets, directory, initialDirectory, ignored))
 		{
-			const fs::path root = fs::path(assets.GetAssetRoot()).lexically_normal();
-			fs::path initialDirectory;
-			std::string ignored;
+			initialDirectory = root;
+		}
 
-			if (!AssetCreationPath::ResolveDirectory(assets, directory, initialDirectory, ignored))
+		ComPtr<IFileOpenDialog> dialog;
+		FILEOPENDIALOGOPTIONS options{};
+
+		if (FAILED(CoCreateInstance(__uuidof(FileOpenDialog), nullptr,CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.GetAddressOf()))) ||
+			FAILED(dialog->GetOptions(&options)) ||
+			FAILED(dialog->SetOptions(options | FOS_PICKFOLDERS |FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR)))
+		{
+			diagnostic = "Could not open the folder picker.";
+			return false;
+		}
+
+		ComPtr<IShellItem> initialFolder;
+
+		if (SUCCEEDED(SHCreateItemFromParsingName(initialDirectory.c_str(), nullptr,
+			IID_PPV_ARGS(initialFolder.GetAddressOf()))))
+		{
+			dialog->SetFolder(initialFolder.Get());
+		}
+
+		const HRESULT shown = dialog->Show(owner);
+
+		if (shown == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+		{
+			return false;
+		}
+
+		ComPtr<IShellItem> item;
+		PWSTR selectedPath = nullptr;
+
+		if (FAILED(shown) || FAILED(dialog->GetResult(item.GetAddressOf())) ||
+			FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &selectedPath)))
+		{
+			diagnostic = "Could not get the selected folder.";
+			return false;
+		}
+
+		const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(selectedPath, CoTaskMemFree);
+		const fs::path selected = fs::path(path.get()).lexically_normal();
+		auto part = selected.begin();
+
+		for (const fs::path& rootPart : root)
+		{
+			if (rootPart.empty())
 			{
-				initialDirectory = root;
+				continue;
 			}
 
-			ComPtr<IFileOpenDialog> dialog;
-			FILEOPENDIALOGOPTIONS options{};
-
-			if (FAILED(CoCreateInstance(__uuidof(FileOpenDialog), nullptr,
-					CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.GetAddressOf()))) ||
-				FAILED(dialog->GetOptions(&options)) ||
-				FAILED(dialog->SetOptions(options | FOS_PICKFOLDERS |
-					FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR)))
-			{
-				diagnostic = "Could not open the folder picker.";
-				return false;
-			}
-
-			ComPtr<IShellItem> initialFolder;
-
-			if (SUCCEEDED(SHCreateItemFromParsingName(initialDirectory.c_str(), nullptr,
-				IID_PPV_ARGS(initialFolder.GetAddressOf()))))
-			{
-				dialog->SetFolder(initialFolder.Get());
-			}
-
-			const HRESULT shown = dialog->Show(owner);
-
-			if (shown == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-			{
-				return false;
-			}
-
-			ComPtr<IShellItem> item;
-			PWSTR selectedPath = nullptr;
-
-			if (FAILED(shown) || FAILED(dialog->GetResult(item.GetAddressOf())) ||
-				FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &selectedPath)))
-			{
-				diagnostic = "Could not get the selected folder.";
-				return false;
-			}
-
-			const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(selectedPath, CoTaskMemFree);
-			const fs::path selected = fs::path(path.get()).lexically_normal();
-			auto part = selected.begin();
-
-			for (const fs::path& rootPart : root)
-			{
-				if (rootPart.empty())
-				{
-					continue;
-				}
-
-				if (part == selected.end() || _wcsicmp(part->c_str(), rootPart.c_str()) != 0)
-				{
-					diagnostic = "Choose a folder below the asset root.";
-					return false;
-				}
-
-				++part;
-			}
-
-			fs::path relative;
-
-			for (; part != selected.end(); ++part)
-			{
-				relative /= *part;
-			}
-
-			if (relative.empty() || relative.lexically_normal() == ".")
+			if (part == selected.end() || _wcsicmp(part->c_str(), rootPart.c_str()) != 0)
 			{
 				diagnostic = "Choose a folder below the asset root.";
 				return false;
 			}
 
-			fs::path resolved;
-
-			if (!AssetCreationPath::ResolveDirectory(assets, relative, resolved, diagnostic))
-			{
-				return false;
-			}
-
-			directory = std::move(relative);
-			return true;
+			++part;
 		}
-		catch (const std::exception& exception)
+
+		fs::path relative;
+
+		for (; part != selected.end(); ++part)
 		{
-			diagnostic = exception.what();
+			relative /= *part;
+		}
+
+		if (relative.empty() || relative.lexically_normal() == ".")
+		{
+			diagnostic = "Choose a folder below the asset root.";
 			return false;
 		}
-	}
 
-	std::string GetGameCodeBuildPath(const char* fileName)
+		fs::path resolved;
+
+		if (!AssetCreationPath::ResolveDirectory(assets, relative, resolved, diagnostic))
+		{
+			return false;
+		}
+
+		directory = std::move(relative);
+		return true;
+	}
+	catch (const std::exception& exception)
 	{
-		return "build/bin/" + std::string(kBuildConfiguration) + "/" + fileName;
+		diagnostic = exception.what();
+		return false;
 	}
+}
 
-	// Temporary Scene View navigation tuning. These values intentionally live
-	// outside EditorViewCamera so they can later move to editor preferences.
-	constexpr float kLookRadiansPerPixel = 0.003f;
-	constexpr float kOrbitRadiansPerPixel = 0.003f;
-	constexpr float kPanDistanceScalePerPixel = 0.002f;
-	constexpr float kDollyDistanceFractionPerStep = 0.12f;
-	constexpr float kFastMoveMultiplier = 4.0f;
-	constexpr float kMaximumPitchRadians = PI_DIV_2 - 0.01f;
-	constexpr float kMinimumPivotDistance = 0.1f;
-	constexpr float kFocusPadding = 1.2f;
-	constexpr float kAssetRefreshIntervalSeconds = 0.5f;
+std::string GetGameCodeBuildPath(const char* fileName)
+{
+	return "build/bin/" + std::string(kBuildConfiguration) + "/" + fileName;
+}
+
+// Temporary Scene View navigation tuning. These values intentionally live
+// outside EditorViewCamera so they can later move to editor preferences.
+constexpr float kLookRadiansPerPixel = 0.003f;
+constexpr float kOrbitRadiansPerPixel = 0.003f;
+constexpr float kPanDistanceScalePerPixel = 0.002f;
+constexpr float kDollyDistanceFractionPerStep = 0.12f;
+constexpr float kFastMoveMultiplier = 4.0f;
+constexpr float kMaximumPitchRadians = PI_DIV_2 - 0.01f;
+constexpr float kMinimumPivotDistance = 0.1f;
+constexpr float kFocusPadding = 1.2f;
+constexpr float kAssetRefreshIntervalSeconds = 0.5f;
 
 }
 
-bool EditorApp::Initialize()
+bool SceneEditorModule::Initialize(editor::core::EditorContext& context)
 {
+	m_context = &context;
+	m_pRenderer = context.engine.pRenderer;
+	m_pAssetManager = context.engine.pAssetManager;
 	m_renderingStopped = false;
+
 	m_documentWorkflow.SetSaveCallback(
-		[this](EditorDocumentId id) { return SaveEditorDocument(id); });
+		[this](EditorDocumentId id)
+		{
+			return SaveEditorDocument(id);
+		});
+
 	// Load the game code DLL at startup. This is needed to recognize GameCode-defined
 	m_hGameCodeDll = LoadLibraryA("GameCode.dll");
 
 	if (!m_hGameCodeDll)
 	{
-		DBG("EditorApp: Failed to load GameCode.dll (error %lu)", GetLastError());
+		DBG("SceneEditorModule: Failed to load GameCode.dll (error %lu)", GetLastError());
 	}
 	else
 	{
-		DBG("EditorApp: GameCode.dll loaded successfully");
+		DBG("SceneEditorModule: GameCode.dll loaded successfully");
 	}
 
-	Window::InitDesc windowDesc{};
-	windowDesc.className = L"101EngineEditorWindow";
-	windowDesc.title = L"101Editor";
-	windowDesc.clientWidth = WINDOW_WIDTH;
-	windowDesc.clientHeight = WINDOW_HEIGHT;
+	m_pActorImprintSystem = std::make_unique<ActorImprintSystem>(*m_pAssetManager);
+	context.engine.pActorImprintSystem = m_pActorImprintSystem.get();
 
-	windowDesc.messageCallback = [this](
-		HWND hwnd,
-		UINT message,
-		WPARAM wParam,
-		LPARAM lParam,
-		LRESULT& outResult)
-		{
-			if (message == WM_CLOSE)
-			{
-				if (!HandleWindowCloseRequest())
-				{
-					return false;
-				}
+	m_editorRenderAssets = std::make_unique<EditorRenderAssets>(*m_pRenderer);
 
-				outResult = 0;
-				return true;
-			}
-
-			// Handle file drop events
-			if (message == WM_DROPFILES)
-			{
-				const auto handle = reinterpret_cast<HDROP>(wParam);
-				try
-				{
-					// Store the drop point and dropped files for processing the asset import
-					// in the rendering AssetBrowserPanel through callbacks.
-					QueueExplorerDrop(handle);
-				}
-				catch (const std::exception& error)
-				{
-					DBG("EditorApp: Could not read dropped files: %s", error.what());
-				}
-
-				DragFinish(handle);
-				outResult = 0;
-				return true;
-			}
-
-			if (ImGui::GetCurrentContext() &&ImGui_ImplWin32_WndProcHandler(hwnd,message,wParam,lParam))
-			{
-				outResult = TRUE;
-				return true;
-			}
-
-			InputManager::GetInstance().ProcessWindowMessage(message, wParam, lParam);
-
-			switch (message)
-			{
-			case WM_KEYDOWN:
-				if (wParam == VK_ESCAPE)
-				{
-					SendMessage(
-						hwnd,
-						WM_CLOSE,
-						0,
-						0);
-				}
-
-				break;
-			}
-
-			return false;
-		};
-
-	if (!m_window.Initialize(windowDesc))
-	{
-		DBG("EditorApp: Failed to initialize the main window.");
-		return false;
-	}
-
-	PrepareInstance(); // Prepare instance
-
-	if (!InitInstance())
+	if (!CheckRenderingResult(m_editorRenderAssets->Initialize(SHADER_DIRECTORY)) ||
+		!context.registerImage(m_editorRenderAssets->SceneColor(), m_sceneImage))
 	{
 		return false;
 	}
 
-	InitImGui();	// Initialize ImGui
+	const char* iniFile = ImGui::GetIO().IniFilename;
+
+	m_shouldBuildDefaultDockLayout =
+		!iniFile ||
+		!std::filesystem::exists(std::filesystem::u8path(iniFile));
+
+	RebuildAssetBrowserView();
 
 	std::string settingsError;
 
@@ -356,107 +283,59 @@ bool EditorApp::Initialize()
 		}
 	}
 
-	DragAcceptFiles(m_window.GetHandle(), TRUE);
+	DragAcceptFiles(m_context->window.GetHandle(), TRUE);
 	return true;
 }
 
-int EditorApp::Run()
+bool SceneEditorModule::HandleWindowMessage(
+	HWND, UINT message,
+	WPARAM wParam,
+	LPARAM,
+	LRESULT& result)
 {
-	m_window.Show();
-
-	MSG msg = {};
-	DWORD dwExecLastTime;
-	DWORD dwFPSLastTime;
-	DWORD dwCurrentTime;
-	DWORD dwFrameCount;
-
-	timeBeginPeriod(1);
-	dwExecLastTime = dwFPSLastTime = timeGetTime();
-	dwCurrentTime = dwFrameCount = 0;
-
-	do
+	if (message == WM_CLOSE)
 	{
-		if (PeekMessage(
-			&msg,
-			NULL,
-			0,
-			0,
-			PM_REMOVE))
+		if (!HandleWindowCloseRequest())
 		{
-			TranslateMessage(&msg);
-			DispatchMessage(&msg);
+			return false;
 		}
-		else
-		{
-			dwCurrentTime = timeGetTime();
-
-			if ((dwCurrentTime - dwFPSLastTime) >= 1000)
-			{
-				dwFPSLastTime = dwCurrentTime;
-				dwFrameCount = 0;
-			}
-
-			if ((dwCurrentTime - dwExecLastTime) >= ((float)1000 / 60))
-			{
-				dwExecLastTime = dwCurrentTime;
-				dwFrameCount++;
-
-				if (m_window.IsMinimized())
-				{
-					m_timeManager.Update();
-					continue;
-				}
-
-				if (!ApplyWindowResizeRequest())
-				{
-					continue;
-				}
-
-				// ImGui's NewFrame is called before Update so debug ImGui
-				// windows can be drawn from within Update().
-				ImGui_ImplWin32_NewFrame();
-				ImGui::NewFrame();
-				ImGuizmo::BeginFrame();
-
-				float deltaTime = m_timeManager.GetDeltaTime();
-				m_timeManager.Update();
-
-				Update(deltaTime);
-
-				if (m_renderingStopped)
-				{
-					// NewFrame already began, but RenderImGui was never called.
-					// Close CPU bookkeeping without submitting any GPU work.
-					ImGui::EndFrame();
-					continue;
-				}
-
-				Render();
-
-				InputManager::GetInstance().Copy();
-			}
-		}
-	} while (msg.message != WM_QUIT);
-
-	timeEndPeriod(1);
-
-	if (m_renderingStopped)
-	{
-		return EXIT_FAILURE;
+		result = 0;
+		return true;
 	}
 
-	return static_cast<int>(msg.wParam);
+	if (message == WM_DROPFILES)
+	{
+		const auto drop = reinterpret_cast<HDROP>(wParam);
+
+		try
+		{
+			QueueExplorerDrop(drop);
+		}
+		catch (const std::exception& error)
+		{
+			DBG("SceneEditorModule: Could not read dropped files: %s", error.what());
+		}
+
+		DragFinish(drop);
+		result = 0;
+
+		return true;
+	}
+
+	return false;
 }
 
-void EditorApp::Terminate()
+void SceneEditorModule::Finalize()
 {
-	if (const HWND hwnd = m_window.GetHandle())
+	if (const HWND hwnd = m_context->window.GetHandle())
 	{
 		DragAcceptFiles(hwnd, FALSE);
 	}
-	m_pendingExplorerDrops.clear();
 
-	// Destroy the scene while the game code DLL is still loaded
+	m_pendingExplorerDrops.clear();
+	CancelViewportPick();
+
+	// Destroy scenes before unloading their game component code.
 	if (m_pPlaySceneManager)
 	{
 		m_pPlayScene = nullptr;
@@ -465,9 +344,8 @@ void EditorApp::Terminate()
 	}
 
 	m_documentManager.Clear();
-
 	m_pActorImprintSystem.reset();
-	m_engineContext.pActorImprintSystem = nullptr;
+	m_context->engine.pActorImprintSystem = nullptr;
 	ComponentRegistry::Get().UnregisterAllGameComponents();
 
 	if (m_hGameCodeDll)
@@ -476,37 +354,13 @@ void EditorApp::Terminate()
 		m_hGameCodeDll = nullptr;
 	}
 
-	// Terminate editor related resources
-	ShutdownImGui();
-	m_pAssetManager.reset();
-	m_engineContext.pAssetManager = nullptr;
 	m_editorRenderAssets.reset();
-	m_renderAssets.reset();
-	m_engineContext.pRenderAssets = nullptr;
-	m_pRenderer.reset();
-	m_engineContext.pRenderer = nullptr;
-	m_window.Terminate();
+	m_pAssetManager = nullptr;
+	m_pRenderer = nullptr;
+	m_context = nullptr;
 }
 
-bool EditorApp::ApplyWindowResizeRequest()
-{
-	Window::Size requested;
-
-	if (!m_window.GetResizeRequest(requested))
-	{
-		return true;
-	}
-
-	if (!CheckRenderingResult(m_pRenderer->ResizeWindowOutput(m_windowOutput, requested.width, requested.height)))
-	{
-		return false;
-	}
-
-	m_window.CommitResize();
-	return true;
-}
-
-void EditorApp::QueueExplorerDrop(HDROP handle)
+void SceneEditorModule::QueueExplorerDrop(HDROP handle)
 {
 	// Store the drop point and dropped files for processing
 	// the asset import in the rendering AssetBrowserPanel through callbacks.
@@ -546,7 +400,7 @@ void EditorApp::QueueExplorerDrop(HDROP handle)
 
 // Create a new scene with default settings
 // (a single DefaultCamera actor tagged "MainCamera")
-void EditorApp::NewScene()
+void SceneEditorModule::NewScene()
 {
 	StopAllEditTransactions();
 	auto scene = CreateDefaultScene();
@@ -560,27 +414,29 @@ void EditorApp::NewScene()
 	}
 	else
 	{
-		auto newDocument = std::make_unique<SceneEditorDocument>(
-			std::move(scene),
-			std::string{},
-			WINDOW_WIDTH,
-			WINDOW_HEIGHT);
+		auto newDocument =
+			std::make_unique<SceneEditorDocument>(
+				std::move(scene),
+				std::string{},
+				WINDOW_WIDTH,
+				WINDOW_HEIGHT);
+
 		newDocument->MarkDirty();
 		m_documentManager.AddDocument(std::move(newDocument));
 	}
 
-	DBG("EditorApp: New scene created.");
+	DBG("SceneEditorModule: New scene created.");
 }
 
 // Load a scene from a file path
-void EditorApp::LoadScene(const std::string& filePath)
+void SceneEditorModule::LoadScene(const std::string& filePath)
 {
-	SceneLoadResult load = SceneLoader::LoadCandidate(filePath, m_engineContext);
+	SceneLoadResult load = SceneLoader::LoadCandidate(filePath, m_context->engine);
 
 	if (!load)
 	{
 		DBG(
-			"EditorApp: Failed to load scene from %s at '%s': %s",
+			"SceneEditorModule: Failed to load scene from %s at '%s': %s",
 			filePath.c_str(),
 			load.error.path.c_str(),
 			load.error.message.c_str());
@@ -610,10 +466,10 @@ void EditorApp::LoadScene(const std::string& filePath)
 			WINDOW_HEIGHT));
 	}
 
-	DBG("EditorApp: Loaded scene from %s", filePath.c_str());
+	DBG("SceneEditorModule: Loaded scene from %s", filePath.c_str());
 }
 
-bool EditorApp::LoadScene(const Guid& sceneAssetGuid)
+bool SceneEditorModule::LoadScene(const Guid& sceneAssetGuid)
 {
 	if (!m_pAssetManager)
 	{
@@ -628,7 +484,7 @@ bool EditorApp::LoadScene(const Guid& sceneAssetGuid)
 	}
 
 	const std::string path = m_pAssetManager->GetAssetPath(sceneAssetGuid);
-	SceneLoadResult load = SceneLoader::LoadCandidate(path, m_engineContext);
+	SceneLoadResult load = SceneLoader::LoadCandidate(path, m_context->engine);
 
 	if (!load)
 	{
@@ -662,7 +518,7 @@ bool EditorApp::LoadScene(const Guid& sceneAssetGuid)
 	return true;
 }
 
-bool EditorApp::RequestCreateScene(
+bool SceneEditorModule::RequestCreateScene(
 	const std::filesystem::path& relativeDirectory,
 	std::string_view name)
 {
@@ -700,7 +556,7 @@ bool EditorApp::RequestCreateScene(
 	return ExecutePendingSceneAction();
 }
 
-bool EditorApp::RequestOpenScene(const Guid& sceneAssetGuid)
+bool SceneEditorModule::RequestOpenScene(const Guid& sceneAssetGuid)
 {
 	if (!sceneAssetGuid.IsValid())
 	{
@@ -734,7 +590,7 @@ bool EditorApp::RequestOpenScene(const Guid& sceneAssetGuid)
 	return ExecutePendingSceneAction();
 }
 
-bool EditorApp::ExecutePendingSceneAction()
+bool SceneEditorModule::ExecutePendingSceneAction()
 {
 	const PendingSceneAction action = m_pendingSceneAction;
 	const std::string name = std::move(m_pendingSceneName);
@@ -812,43 +668,43 @@ bool EditorApp::ExecutePendingSceneAction()
 // 6. Remove the previous GameCode DLL backup after a successful hot reload.
 // If staging fails, the current scene and GameCode remain untouched. If committing
 // the staged DLL fails, restore the previous DLL and reconstruct the scene snapshot.
-void EditorApp::ReloadGameCode(bool reconfigure)
+void SceneEditorModule::ReloadGameCode(bool reconfigure)
 {
 	DBG(
-		"EditorApp: Starting %s GameCode hot reload%s.",
+		"SceneEditorModule: Starting %s GameCode hot reload%s.",
 		kBuildConfiguration,
 		reconfigure ? " with reconfigure" : "");
 
 	// 1. Save a snapshot of the current scene to disk (to preserve all actors and components).
 	if (!SaveHotReloadSnapshot())
 	{
-		DBG("EditorApp: Hot reload aborted because " "the scene snapshot could not be saved.");
+		DBG("SceneEditorModule: Hot reload aborted because " "the scene snapshot could not be saved.");
 		return;
 	}
 
 	// 2. Build the GameCode.dll which is staged to a temporary file (GameCode.staged.dll).
 	if (!BuildStagedGameCode(reconfigure))
 	{
-		DBG("EditorApp: Staging build failed. " "The current scene and GameCode remain unchanged.");
+		DBG("SceneEditorModule: Staging build failed. " "The current scene and GameCode remain unchanged.");
 		return;
 	}
 
 	// 3. Destroy the current runtime state (editor editing related, registered components factory, loaded DLL).
 	if (!DestroyCurrentRuntimeState())
 	{
-		DBG("EditorApp: Failed to destroy the current " "GameCode runtime state.");
+		DBG("SceneEditorModule: Failed to destroy the current " "GameCode runtime state.");
 
 		// Restore the previous GameCode DLL and the scene from the snapshot
 
 		if (!RestorePreviousGameCode())
 		{
-			DBG("EditorApp: Failed to recover the previous " "GameCode DLL after runtime destruction failure.");
+			DBG("SceneEditorModule: Failed to recover the previous " "GameCode DLL after runtime destruction failure.");
 			return;
 		}
 
 		if (!RestoreHotReloadSnapshot())
 		{
-			DBG("EditorApp: Failed to restore the scene after " "runtime destruction failure.");
+			DBG("SceneEditorModule: Failed to restore the scene after " "runtime destruction failure.");
 		}
 
 		return;
@@ -857,19 +713,19 @@ void EditorApp::ReloadGameCode(bool reconfigure)
 	// 4. Promote the staged DLL to become the new active GameCode.dll (backing up the previous DLL).
 	if (!PromoteStagedGameCode())
 	{
-		DBG("EditorApp: Failed to promote the staged " "GameCode DLL. Restoring the previous DLL.");
+		DBG("SceneEditorModule: Failed to promote the staged " "GameCode DLL. Restoring the previous DLL.");
 
 		// Restore the previous GameCode DLL and the scene from the snapshot
 
 		if (!RestorePreviousGameCode())
 		{
-			DBG("EditorApp: Failed to restore the previous " "GameCode DLL. The snapshot remains on disk.");
+			DBG("SceneEditorModule: Failed to restore the previous " "GameCode DLL. The snapshot remains on disk.");
 			return;
 		}
 
 		if (!RestoreHotReloadSnapshot())
 		{
-			DBG("EditorApp: Failed to restore the scene " "using the previous GameCode DLL.");
+			DBG("SceneEditorModule: Failed to restore the scene " "using the previous GameCode DLL.");
 		}
 
 		return;
@@ -878,19 +734,19 @@ void EditorApp::ReloadGameCode(bool reconfigure)
 	// 5. Reconstruct the scene from the saved snapshot with the new GameCode.dll loaded.
 	if (!RestoreHotReloadSnapshot())
 	{
-		DBG("EditorApp: Scene restoration failed with " "the new GameCode DLL. Rolling back.");
+		DBG("SceneEditorModule: Scene restoration failed with " "the new GameCode DLL. Rolling back.");
 
 		// Restore the previous GameCode DLL and the scene from the snapshot
 
 		if (!RollbackGameCode())
 		{
-			DBG("EditorApp: Failed to roll back GameCode. " "The snapshot remains on disk.");
+			DBG("SceneEditorModule: Failed to roll back GameCode. " "The snapshot remains on disk.");
 			return;
 		}
 
 		if (!RestoreHotReloadSnapshot())
 		{
-			DBG("EditorApp: Scene restoration also failed " "after restoring the previous GameCode DLL.");
+			DBG("SceneEditorModule: Scene restoration also failed " "after restoring the previous GameCode DLL.");
 		}
 
 		return;
@@ -899,35 +755,35 @@ void EditorApp::ReloadGameCode(bool reconfigure)
 	// 6. Remove the previous GameCode DLL backup after a successful hot reload.
 	RemovePreviousGameCodeBackup();
 
-	DBG("EditorApp: GameCode hot reload completed.");
+	DBG("SceneEditorModule: GameCode hot reload completed.");
 }
 
-bool EditorApp::SaveHotReloadSnapshot()
+bool SceneEditorModule::SaveHotReloadSnapshot()
 {
 	SceneBase* editScene = GetEditScene();
 
 	if (!editScene)
 	{// In case of empty scene
-		DBG("EditorApp: ReloadGameCode - no active scene, aborting.");
+		DBG("SceneEditorModule: ReloadGameCode - no active scene, aborting.");
 		return false;
 	}
 
 	if (!SceneWriter::SaveScene(kHotReloadScenePath, editScene))
 	{// In case of save failure
-		DBG("EditorApp: ReloadGameCode - failed to save scene snapshot, aborting reload.");
+		DBG("SceneEditorModule: ReloadGameCode - failed to save scene snapshot, aborting reload.");
 		return false;
 	}
 
 	return true;
 }
 
-bool EditorApp::BuildStagedGameCode(bool reconfigure)
+bool SceneEditorModule::BuildStagedGameCode(bool reconfigure)
 {
 	if (reconfigure)
 	{
 		if (!ProjectBuilder::Reconfigure())
 		{
-			DBG("EditorApp: ReloadGameCode - reconfigure failed, aborting reload.");
+			DBG("SceneEditorModule: ReloadGameCode - reconfigure failed, aborting reload.");
 			return false;
 		}
 	}
@@ -935,7 +791,7 @@ bool EditorApp::BuildStagedGameCode(bool reconfigure)
 	return ProjectBuilder::BuildGameCodeForHotReload(kBuildConfiguration);
 }
 
-bool EditorApp::DestroyCurrentRuntimeState()
+bool SceneEditorModule::DestroyCurrentRuntimeState()
 {
 	StopAllEditTransactions();
 
@@ -954,13 +810,13 @@ bool EditorApp::DestroyCurrentRuntimeState()
 
 	if (!m_hGameCodeDll)
 	{
-		DBG("EditorApp::DestroyCurrentRuntimeState: " "No GameCode DLL is loaded.");
+		DBG("SceneEditorModule::DestroyCurrentRuntimeState: " "No GameCode DLL is loaded.");
 		return true;
 	}
 
 	if (!FreeLibrary(m_hGameCodeDll))
 	{
-		DBG( "EditorApp::DestroyCurrentRuntimeState: " "FreeLibrary failed with error %lu.", GetLastError());
+		DBG( "SceneEditorModule::DestroyCurrentRuntimeState: " "FreeLibrary failed with error %lu.", GetLastError());
 		return false;
 	}
 
@@ -968,7 +824,7 @@ bool EditorApp::DestroyCurrentRuntimeState()
 	return true;
 }
 
-bool EditorApp::PromoteStagedGameCode()
+bool SceneEditorModule::PromoteStagedGameCode()
 {
 	// Replace the active GameCode.dll with the newly built one, while keeping a backup of the previous version.
 	namespace fs = std::filesystem;
@@ -980,7 +836,7 @@ bool EditorApp::PromoteStagedGameCode()
 	// Check if the newly built staged DLL exists before attempting to promote it
 	if (!fs::exists(stagedDll))
 	{
-		DBG("EditorApp::PromoteStagedGameCode: " "The staged DLL does not exist.");
+		DBG("SceneEditorModule::PromoteStagedGameCode: " "The staged DLL does not exist.");
 		return false;
 	}
 
@@ -1004,7 +860,7 @@ bool EditorApp::PromoteStagedGameCode()
 
 		if (error)
 		{
-			DBG("EditorApp::PromoteStagedGameCode: " "Failed to back up the active DLL: %s", error.message().c_str());
+			DBG("SceneEditorModule::PromoteStagedGameCode: " "Failed to back up the active DLL: %s", error.message().c_str());
 			return false;
 		}
 	}
@@ -1015,7 +871,7 @@ bool EditorApp::PromoteStagedGameCode()
 
 	if (error)
 	{
-		DBG("EditorApp::PromoteStagedGameCode: " "Failed to promote the staged DLL: %s", error.message().c_str());
+		DBG("SceneEditorModule::PromoteStagedGameCode: " "Failed to promote the staged DLL: %s", error.message().c_str());
 		return false;
 	}
 
@@ -1025,15 +881,15 @@ bool EditorApp::PromoteStagedGameCode()
 	// Check if the LoadLibrary call succeeded
 	if (!m_hGameCodeDll)
 	{
-		DBG("EditorApp::PromoteStagedGameCode: " "LoadLibrary failed with error %lu.", GetLastError());
+		DBG("SceneEditorModule::PromoteStagedGameCode: " "LoadLibrary failed with error %lu.", GetLastError());
 		return false;
 	}
 
-	DBG("EditorApp::PromoteStagedGameCode: " "The staged DLL was promoted successfully.");
+	DBG("SceneEditorModule::PromoteStagedGameCode: " "The staged DLL was promoted successfully.");
 	return true;
 }
 
-bool EditorApp::RestorePreviousGameCode()
+bool SceneEditorModule::RestorePreviousGameCode()
 {
 	namespace fs = std::filesystem;
 
@@ -1049,7 +905,7 @@ bool EditorApp::RestorePreviousGameCode()
 	{
 		if (!FreeLibrary(m_hGameCodeDll))
 		{
-			DBG("EditorApp::RestorePreviousGameCode: " "Failed to unload the current DLL.");
+			DBG("SceneEditorModule::RestorePreviousGameCode: " "Failed to unload the current DLL.");
 			return false;
 		}
 
@@ -1065,7 +921,7 @@ bool EditorApp::RestorePreviousGameCode()
 
 		if (error)
 		{
-			DBG("EditorApp::RestorePreviousGameCode: "
+			DBG("SceneEditorModule::RestorePreviousGameCode: "
 				"Failed to remove the failed active DLL: %s",
 				error.message().c_str());
 			return false;
@@ -1076,7 +932,7 @@ bool EditorApp::RestorePreviousGameCode()
 
 		if (error)
 		{
-			DBG("EditorApp::RestorePreviousGameCode: "
+			DBG("SceneEditorModule::RestorePreviousGameCode: "
 				"Failed to restore the previous DLL: %s",
 				error.message().c_str());
 			return false;
@@ -1085,7 +941,7 @@ bool EditorApp::RestorePreviousGameCode()
 
 	if (!fs::exists(activePath))
 	{
-		DBG("EditorApp::RestorePreviousGameCode: " "No active or previous DLL exists.");
+		DBG("SceneEditorModule::RestorePreviousGameCode: " "No active or previous DLL exists.");
 		return false;
 	}
 
@@ -1094,14 +950,14 @@ bool EditorApp::RestorePreviousGameCode()
 
 	if (!m_hGameCodeDll)
 	{
-		DBG("EditorApp::RestorePreviousGameCode: " "LoadLibrary failed with error %lu.", GetLastError());
+		DBG("SceneEditorModule::RestorePreviousGameCode: " "LoadLibrary failed with error %lu.", GetLastError());
 		return false;
 	}
 
 	return true;
 }
 
-bool EditorApp::RollbackGameCode()
+bool SceneEditorModule::RollbackGameCode()
 {
 	m_pActorImprintSystem->Clear();
 	ComponentRegistry::Get().UnregisterAllGameComponents();
@@ -1110,7 +966,7 @@ bool EditorApp::RollbackGameCode()
 	{
 		if (!FreeLibrary(m_hGameCodeDll))
 		{
-			DBG("EditorApp::RollbackGameCode: " "Failed to unload the new GameCode DLL.");
+			DBG("SceneEditorModule::RollbackGameCode: " "Failed to unload the new GameCode DLL.");
 			return false;
 		}
 
@@ -1120,7 +976,7 @@ bool EditorApp::RollbackGameCode()
 	return RestorePreviousGameCode();
 }
 
-bool EditorApp::RestoreHotReloadSnapshot()
+bool SceneEditorModule::RestoreHotReloadSnapshot()
 {
 	SceneLoadOptions options
 	{
@@ -1132,13 +988,13 @@ bool EditorApp::RestoreHotReloadSnapshot()
 	// Load scene temporary to check if the loading is successful before publishing it to the editor document.
 	SceneLoadResult load = SceneLoader::LoadCandidate(
 		kHotReloadScenePath,
-		m_engineContext,
+		m_context->engine,
 		options);
 
 	if (!load)
 	{// In case of failure
 		DBG(
-			"EditorApp::RestoreHotReloadSnapshot: Failed at '%s': %s",
+			"SceneEditorModule::RestoreHotReloadSnapshot: Failed at '%s': %s",
 			load.error.path.c_str(),
 			load.error.message.c_str());
 		return false;
@@ -1162,7 +1018,7 @@ bool EditorApp::RestoreHotReloadSnapshot()
 
 }
 
-void EditorApp::RemovePreviousGameCodeBackup()
+void SceneEditorModule::RemovePreviousGameCodeBackup()
 {
 	namespace fs = std::filesystem;
 
@@ -1173,13 +1029,13 @@ void EditorApp::RemovePreviousGameCodeBackup()
 
 	if (error)
 	{
-		DBG("EditorApp::RemovePreviousGameCodeBackup: "
+		DBG("SceneEditorModule::RemovePreviousGameCodeBackup: "
 			"Failed to remove the previous DLL: %s",
 			error.message().c_str());
 	}
 }
 
-void EditorApp::DeleteScript(const std::string& name)
+void SceneEditorModule::DeleteScript(const std::string& name)
 {
 	namespace fs = std::filesystem;
 
@@ -1194,7 +1050,7 @@ void EditorApp::DeleteScript(const std::string& name)
 	if (fs::exists(headerPath))
 	{
 		fs::remove(headerPath);
-		DBG("EditorApp: Deleted script header %s", headerPath.c_str());
+		DBG("SceneEditorModule: Deleted script header %s", headerPath.c_str());
 		deletedAny = true;
 	}
 
@@ -1202,14 +1058,14 @@ void EditorApp::DeleteScript(const std::string& name)
 	if (fs::exists(sorthePath))
 	{
 		fs::remove(sorthePath);
-		DBG("EditorApp: Deleted script source %s", sorthePath.c_str());
+		DBG("SceneEditorModule: Deleted script source %s", sorthePath.c_str());
 		deletedAny = true;
 	}
 
 	// If neither file was found, log a message and return(Don't attempt to rebuild the project)
 	if (!deletedAny)
 	{
-		DBG("EditorApp: No files found for script '%s'", name.c_str());
+		DBG("SceneEditorModule: No files found for script '%s'", name.c_str());
 		return;
 	}
 
@@ -1217,11 +1073,11 @@ void EditorApp::DeleteScript(const std::string& name)
 	ReloadGameCode(true);
 }
 
-void EditorApp::EnterPlayMode()
+void SceneEditorModule::EnterPlayMode()
 {
 	if (m_editorMode == EditorMode::Play)
 	{
-		DBG("EditorApp: Already in Play mode.");
+		DBG("SceneEditorModule: Already in Play mode.");
 		return;
 	}
 
@@ -1230,7 +1086,7 @@ void EditorApp::EnterPlayMode()
 
 	if (!document || !document->CanEnterPlay() || !editScene)
 	{
-		DBG("EditorApp: No active scene to enter Play mode.");
+		DBG("SceneEditorModule: No active scene to enter Play mode.");
 		return;
 	}
 
@@ -1238,18 +1094,18 @@ void EditorApp::EnterPlayMode()
 	StopAllEditTransactions();
 
 	// Clone editor scene to create a separate runtime scene for Play Mode
-	std::unique_ptr<SceneBase> playScene = SceneCloner::Clone(editScene, m_engineContext);
+	std::unique_ptr<SceneBase> playScene = SceneCloner::Clone(editScene, m_context->engine);
 
 	if (!playScene)
 	{
-		DBG("EditorApp: Failed to clone scene for Play mode.");
+		DBG("SceneEditorModule: Failed to clone scene for Play mode.");
 		return;
 	}
 
 	// Resize the scene render targets to the fixed resolution for Play Mode
 	if (!CheckRenderingResult(m_editorRenderAssets->Resize(PLAY_VIEWPORT_WIDTH, PLAY_VIEWPORT_HEIGHT)))
 	{
-		DBG("EditorApp: Failed to resize scene render targets for Play mode.");
+		DBG("SceneEditorModule: Failed to resize scene render targets for Play mode.");
 		playScene->Finalize();
 		return;
 	}
@@ -1264,7 +1120,7 @@ void EditorApp::EnterPlayMode()
 	m_pPlaySceneManager->SetViewportSize(PLAY_VIEWPORT_WIDTH, PLAY_VIEWPORT_HEIGHT);
 	m_pPlaySceneManager->RegisterScene("EditorPlay", std::move(playScene));
 	m_pPlaySceneManager->SetInitialScene("EditorPlay");
-	m_pPlaySceneManager->Initialize(m_engineContext);
+	m_pPlaySceneManager->Initialize(m_context->engine);
 	m_pPlayScene = m_pPlaySceneManager->GetCurrentScene();
 
 	if (!m_pPlayScene)
@@ -1278,11 +1134,11 @@ void EditorApp::EnterPlayMode()
 	m_editorMode = EditorMode::Play;
 }
 
-void EditorApp::ExitPlayMode()
+void SceneEditorModule::ExitPlayMode()
 {
 	if (m_pPlayScene == nullptr)
 	{
-		DBG("EditorApp: No active Play scene to exit from.");
+		DBG("SceneEditorModule: No active Play scene to exit from.");
 		m_editorMode = EditorMode::Edit;
 
 		if (EditorSelection* selection = GetActiveSelection())
@@ -1295,7 +1151,7 @@ void EditorApp::ExitPlayMode()
 
 	if (m_editorMode != EditorMode::Play)
 	{
-		DBG("EditorApp: Not in Play mode.");
+		DBG("SceneEditorModule: Not in Play mode.");
 		return;
 	}
 
@@ -1325,7 +1181,7 @@ void EditorApp::ExitPlayMode()
 	{
 		if (!CheckRenderingResult(m_editorRenderAssets->Resize(width, height)))
 		{
-			DBG("EditorApp: Failed to resize scene render targets.");
+			DBG("SceneEditorModule: Failed to resize scene render targets.");
 			// Color may already have changed. No Camera/layout success state
 			// may be published after this failure, even while WM_QUIT is pending.
 			return;
@@ -1383,7 +1239,7 @@ void EditorApp::ExitPlayMode()
 	}
 }
 
-void EditorApp::ApplyPendingModeTransition()
+void SceneEditorModule::ApplyPendingModeTransition()
 {
 	const EditorModeTransition transition = m_pendingModeTransition;
 	m_pendingModeTransition = EditorModeTransition::None;
@@ -1403,22 +1259,10 @@ void EditorApp::ApplyPendingModeTransition()
 	}
 }
 
-void EditorApp::PrepareInstance()
-{
-	m_pRenderer = std::make_unique<rendering::Renderer>();
-	m_renderAssets = std::make_unique<RenderAssetResources>();
-	m_pAssetManager = std::make_unique<AssetManager>();
-	m_pActorImprintSystem = std::make_unique<ActorImprintSystem>(*m_pAssetManager);
-	m_engineContext.pRenderer = m_pRenderer.get();
-	m_engineContext.pRenderAssets = m_renderAssets.get();
-	m_engineContext.pAssetManager = m_pAssetManager.get();
-	m_engineContext.pActorImprintSystem = m_pActorImprintSystem.get();
-}
-
-std::unique_ptr<SceneBase> EditorApp::CreateDefaultScene()
+std::unique_ptr<SceneBase> SceneEditorModule::CreateDefaultScene()
 {
 	auto scene = std::make_unique<EditorScene>();
-	scene->Initialize(m_engineContext);
+	scene->Initialize(m_context->engine);
 
 	Actor::InitDesc cameraDesc;
 	cameraDesc.name = "DefaultCamera";
@@ -1437,142 +1281,9 @@ std::unique_ptr<SceneBase> EditorApp::CreateDefaultScene()
 	return scene;
 }
 
-bool EditorApp::InitInstance()
+void SceneEditorModule::Update(float deltaTime)
 {
-	rendering::RendererConfiguration configuration;
-	configuration.shaderVariantBytecode =
-		rendering::assets::MakeShaderVariantCompiler(SHADER_DIRECTORY.parent_path() / "Cache" / "ShaderVariants");
-
-#ifdef _DEBUG
-	configuration.enableDebugLayer = true;
-#endif
-
-	// Initialize the renderer with the specified configuration and check for success
-	if (!CheckRenderingResult(m_pRenderer->Initialize(configuration)))
-	{
-		return false;
-	}
-
-	// Create output for the window.
-	rendering::Win32WindowOutputDesc outputDescription;
-	outputDescription.window = m_window.GetHandle();
-	outputDescription.width = WINDOW_WIDTH;
-	outputDescription.height = WINDOW_HEIGHT;
-	const auto output = m_pRenderer->CreateWindowOutput(outputDescription);
-
-	if (!CheckRenderingResult(output.status))
-	{
-		return false;
-	}
-
-	m_windowOutput = output.handle;	// Store the window output handle for later use
-
-	// Prepare the render assets for the editor, including shaders and other resources.
-	if (!m_renderAssets->Initialize(*m_pRenderer, SHADER_DIRECTORY))
-	{
-		return false;
-	}
-
-	// Initialize the editor-specific render assets, which may include additional 
-	// shaders or resources needed for the editor UI and scene rendering or debugging tools.
-	m_editorRenderAssets = std::make_unique<EditorRenderAssets>(*m_pRenderer);
-
-	if (!CheckRenderingResult(m_editorRenderAssets->Initialize(SHADER_DIRECTORY)))
-	{
-		return false;
-	}
-
-	if (!m_pAssetManager->Initialize(
-		PathManager::Resolve("asset"),
-		m_pRenderer.get(),
-		m_renderAssets.get()))
-	{
-		return false;
-	}
-
-	// Rebuild the asset browser view to reflect the current state of the asset manager
-	RebuildAssetBrowserView();
-
-	m_inputManager.Initialize();
-	return true;
-}
-
-void EditorApp::InitImGui()
-{
-	//--------------------------------------------------------------
-	// Initialize ImGui context
-	//--------------------------------------------------------------
-	IMGUI_CHECKVERSION();
-
-	//--------------------------------------------------------------
-	// Apply custom editor theme
-	//--------------------------------------------------------------
-	ImGui::CreateContext();
-
-	EditorTheme::ApplyStyle();
-
-	ImGuiIO& io = ImGui::GetIO();
-	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-	io.ConfigDpiScaleFonts = true;
-
-	// 
-	namespace fs = std::filesystem;
-	const fs::path iniPath = PathManager::ResolveW("Saved/Editor/imgui.ini");
-	std::error_code directoryError;
-	fs::create_directories(iniPath.parent_path(), directoryError);
-
-	if (directoryError)
-	{
-		DBG("EditorApp: Failed to create ImGui settings directory: %s", directoryError.message().c_str());
-	}
-
-	m_imguiIniPath = StringEncoding::WideToUtf8(iniPath.wstring());
-
-	if (m_imguiIniPath.empty())
-	{
-		DBG("EditorApp: Failed to convert the ImGui settings path to UTF-8.");
-	}
-
-	m_shouldBuildDefaultDockLayout = !fs::exists(iniPath);
-	io.IniFilename = m_imguiIniPath.empty() ? nullptr : m_imguiIniPath.c_str();
-
-	//--------------------------------------------------------------
-	// Load custom font for the editor
-	//--------------------------------------------------------------
-	EditorFontConfig fontConfig;
-	fontConfig.filePath = "C:/Windows/Fonts/Meiryo.ttc";
-	fontConfig.sizePixels = 18.0f;
-	fontConfig.fontIndex = 0;
-
-	EditorTheme::LoadFont(io, fontConfig);
-
-	//--------------------------------------------------------------
-	// Initialize ImGui for Win32 and Scene rendering
-	//--------------------------------------------------------------
-	ImGui_ImplWin32_Init(m_window.GetHandle());
-
-	io.BackendRendererName = "101Engine.Renderer";
-	io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
-	io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-	m_imguiAdapter = std::make_unique<rendering::editor::EditorImGuiAdapter>(*m_pRenderer);
-
-	// Initialize the resources for the scene rendering.
-	if (!CheckRenderingResult(m_imguiAdapter->Initialize(SHADER_DIRECTORY)))
-	{
-		throw std::runtime_error("Editor ImGui adapter initialization failed.");
-	}
-
-	if (!CheckRenderingResult(m_imguiAdapter->RegisterImage(m_editorRenderAssets->SceneColor(), m_sceneImage)))
-	{
-		throw std::runtime_error("Scene image registration failed.");
-	}
-
-	io.Fonts->Build();
-}
-
-void EditorApp::Update(float deltaTime)
-{
-	InputManager::GetInstance().Update();
+	ImGuizmo::BeginFrame();
 
 	// Apply mode transitions before command recording begins. Toolbar callbacks
 	// run while ImGui is being rendered and must not resize GPU resources directly.
@@ -1623,7 +1334,7 @@ void EditorApp::Update(float deltaTime)
 
 }
 
-void EditorApp::RefreshAssetCatalog()
+void SceneEditorModule::RefreshAssetCatalog()
 {
 	if (!m_pAssetManager)
 	{
@@ -1647,21 +1358,21 @@ void EditorApp::RefreshAssetCatalog()
 			error.path + "': " + error.message;
 
 		m_assetBrowserPanel.SetDiagnostic(diagnostic);
-		DBG("EditorApp: %s", diagnostic.c_str());
+		DBG("SceneEditorModule: %s", diagnostic.c_str());
 		return;
 	}
 
 	// Rebuild the asset browser view to reflect the updated asset catalog.
 	RebuildAssetBrowserView();
 }
-bool EditorApp::HasActiveEditTransaction() const
+bool SceneEditorModule::HasActiveEditTransaction() const
 {
 	return m_inspectorPanel.HasActiveEdit() ||
 		m_transformEditTransaction.has_value() ||
 		m_rectTransformEditTransaction.has_value();
 }
 
-bool EditorApp::ProcessActorImprintAssetChanges(const Guid* requiredAsset)
+bool SceneEditorModule::ProcessActorImprintAssetChanges(const Guid* requiredAsset)
 {
 	if (!m_pAssetManager || !m_pActorImprintSystem ||
 		m_editorMode != EditorMode::Edit || HasActiveEditTransaction())
@@ -1735,7 +1446,7 @@ bool EditorApp::ProcessActorImprintAssetChanges(const Guid* requiredAsset)
 	return observedRequiredAsset && requiredAssetSucceeded;
 }
 
-bool EditorApp::SaveEditorDocument(EditorDocumentId id)
+bool SceneEditorModule::SaveEditorDocument(EditorDocumentId id)
 {
 	IEditorDocument* document = m_documentManager.FindDocument(id);
 
@@ -1771,62 +1482,18 @@ bool EditorApp::SaveEditorDocument(EditorDocumentId id)
 	return true;
 }
 
-void EditorApp::Render()
+rendering::Result SceneEditorModule::AppendRenderData(rendering::FrameRenderData& frame)
 {
-	if (m_renderingStopped)
+	const rendering::ViewOutput sceneOutput = m_editorRenderAssets->SceneColor();
+	if (SceneBase* scene = GetActiveScene())
 	{
-		return;
-	}
-
-	m_nextPickingImage.reset();
-
-	// Panels may activate/close a document. Extract only after those changes,
-	// so submitted values never borrow a document destroyed during ImGui work.
-	RenderImGui();
-
-	m_displayedPickingImage.reset();
-
-	if (m_renderingStopped)
-	{
-		// ImGui::Render has closed the CPU frame. Discard its DrawData rather
-		// than starting resource resolution after a fatal preparation failure.
-		return;
-	}
-
-	SceneBase* activeScene = GetActiveScene();
-
-	rendering::FrameRenderData frame;
-	frame.time = static_cast<float>(timeGetTime()) / 1000.0f;
-
-	// Get the render target output for the scene color from the editor render assets.
-	rendering::ViewOutput sceneOutput = m_editorRenderAssets->SceneColor();
-
-	if (activeScene)
-	{
-		if (m_editorMode == EditorMode::Play)
+		const auto result = m_editorMode == EditorMode::Play
+			? scene->AppendRenderData(frame, sceneOutput)
+			: AppendEditorViewport(frame, scene);
+		if (!result.IsSuccess())
 		{
-			// Use original scene output for Play Mode, as the editor viewport is not used in this mode.
-			if (!CheckRenderingResult(activeScene->AppendRenderData(frame, sceneOutput)))
-			{
-				return;
-			}
+			return result;
 		}
-		else
-		{
-			// Construct FrameRenderData for the editor viewport,
-			// including the scene and any editor-specific overlays.
-			if (!CheckRenderingResult(AppendEditorViewport(frame, activeScene)))
-			{
-				return;
-			}
-		}
-	}
-
-	if (m_renderingStopped)
-	{
-		// Selection preparation can fail after ordinary Scene extraction.
-		// A partly built CPU Frame is safe to discard before Submit.
-		return;
 	}
 
 	// If there are no views in the frame, create a default
@@ -1840,32 +1507,14 @@ void EditorApp::Render()
 		frame.views.push_back(background);
 	}
 
-	// View for rendering ImGui overlays on top of the scene and editor UI.
-	rendering::RenderView editor;
-	editor.id = 100;
-	editor.output = m_windowOutput;				// Back buffer for the window output, not the scene render target.
-	editor.kind = rendering::ViewKind::Overlay;	// Screen Overlay for ImGui rendering (Scene has already been rendered to viewport).
-	frame.views.push_back(editor);
+	return {};
+}
 
-	// Append ImGui draw data to the frame for rendering.
-	if (!CheckRenderingResult(m_imguiAdapter->Append(*ImGui::GetDrawData(), editor.id, frame)))
-	{
-		return;
-	}
-
-	// Submit the frame render data to the renderer for processing and rendering.
-	if (!CheckRenderingResult(m_pRenderer->SubmitFrameRenderData(std::move(frame))))
-	{
-		CancelViewportPick();
-		return;
-	}
-
-	// Render the frame and check the result for any diagnostics or errors.
-	const auto result = m_pRenderer->Render();
-
+void SceneEditorModule::OnFrameRendered(const rendering::RenderResult& result)
+{
 	// If the rendering result is successful and the render disposition indicates
 	// that the frame was processed, apply any viewport picking logic.
-	if (CheckRenderingResult(result.status) && result.disposition == rendering::RenderDisposition::Processed)
+	if (result.status.IsSuccess() && result.disposition == rendering::RenderDisposition::Processed)
 	{
 		ApplyViewportPick();
 
@@ -1891,14 +1540,9 @@ void EditorApp::Render()
 		CancelViewportPick();
 	}
 
-	// Log any diagnostics from the rendering process for debugging purposes.
-	for (const auto& diagnostic : result.diagnostics)
-	{
-		DBG("Editor draw: %s", diagnostic.message.c_str());
-	}
 }
 
-rendering::Result EditorApp::AppendEditorViewport(rendering::FrameRenderData& frame, SceneBase* activeScene)
+rendering::Result SceneEditorModule::AppendEditorViewport(rendering::FrameRenderData& frame, SceneBase* activeScene)
 {
 	EditorViewportContext* viewport = GetActiveViewportContext();
 
@@ -1989,7 +1633,7 @@ rendering::Result EditorApp::AppendEditorViewport(rendering::FrameRenderData& fr
 	}
 	else
 	{
-		DBG("EditorApp::AppendEditorViewport: Failed to append picking render data.");
+		DBG("SceneEditorModule::AppendEditorViewport: Failed to append picking render data.");
 	}
 
 	if (selection)
@@ -2019,18 +1663,10 @@ rendering::Result EditorApp::AppendEditorViewport(rendering::FrameRenderData& fr
 	return {};
 }
 
-
-
-
-
-
-
-
-
-
-
-void EditorApp::RenderImGui()
+void SceneEditorModule::DrawUI()
 {
+	m_nextPickingImage.reset();
+
 	RenderMenuBar();
 	RenderMainDockSpace();
 
@@ -2044,10 +1680,10 @@ void EditorApp::RenderImGui()
 	RenderDocumentDecisionModal();
 	RenderOperationDiagnosticModal();
 
-	ImGui::Render();
+	m_displayedPickingImage.reset();
 }
 
-void EditorApp::RenderMainDockSpace()
+void SceneEditorModule::RenderMainDockSpace()
 {
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const ImGuiID dockSpaceId = ImHashStr("EditorDockSpace");
@@ -2063,7 +1699,7 @@ void EditorApp::RenderMainDockSpace()
 	ImGui::DockSpaceOverViewport(dockSpaceId, viewport);
 }
 
-void EditorApp::BuildDefaultDockLayout(unsigned int dockSpaceId)
+void SceneEditorModule::BuildDefaultDockLayout(unsigned int dockSpaceId)
 {
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 
@@ -2111,7 +1747,7 @@ void EditorApp::BuildDefaultDockLayout(unsigned int dockSpaceId)
 	ImGui::DockBuilderFinish(dockSpaceId);
 }
 
-void EditorApp::RenderHierarchyPanel()
+void SceneEditorModule::RenderHierarchyPanel()
 {
 	IEditorDocument* document = GetActiveEditDocument();
 	SceneBase* editScene = document ? document->GetWorkingScene() : nullptr;
@@ -2146,13 +1782,13 @@ void EditorApp::RenderHierarchyPanel()
 		if (succeeded)
 		{
 			DBG(
-				"EditorApp: Renamed Actor '%s' to '%s' through command history.",
+				"SceneEditorModule: Renamed Actor '%s' to '%s' through command history.",
 				oldName.c_str(),
 				newName.c_str());
 		}
 		else
 		{
-			DBG("EditorApp: Failed to rename Actor '%s' to '%s'.", oldName.c_str(), newName.c_str());
+			DBG("SceneEditorModule: Failed to rename Actor '%s' to '%s'.", oldName.c_str(), newName.c_str());
 		}
 
 		return succeeded;
@@ -2174,12 +1810,12 @@ void EditorApp::RenderHierarchyPanel()
 		if (succeeded)
 		{
 			DBG(
-				"EditorApp: Created new actor '%s' through command history.",
+				"SceneEditorModule: Created new actor '%s' through command history.",
 				name.c_str());
 		}
 		else
 		{
-			DBG("EditorApp: Failed to create actor '%s'.", name.c_str());
+			DBG("SceneEditorModule: Failed to create actor '%s'.", name.c_str());
 		}
 
 		if (succeeded)
@@ -2226,11 +1862,11 @@ void EditorApp::RenderHierarchyPanel()
 
 		if (succeeded)
 		{
-			DBG("EditorApp: Deleted Actor '%s' through command history.", actorName.c_str());
+			DBG("SceneEditorModule: Deleted Actor '%s' through command history.", actorName.c_str());
 		}
 		else
 		{
-			DBG("EditorApp: Failed to delete Actor '%s'.", actorName.c_str());
+			DBG("SceneEditorModule: Failed to delete Actor '%s'.", actorName.c_str());
 		}
 
 		if (succeeded)
@@ -2283,13 +1919,13 @@ void EditorApp::RenderHierarchyPanel()
 		if (succeeded)
 		{
 			DBG(
-				"EditorApp: Reparented Actor '%s' to '%s' through command history.",
+				"SceneEditorModule: Reparented Actor '%s' to '%s' through command history.",
 				actorName.c_str(),
 				parentName.c_str());
 		}
 		else
 		{
-			DBG("EditorApp: Failed to reparent Actor '%s' to '%s'.", actorName.c_str(), parentName.c_str());
+			DBG("SceneEditorModule: Failed to reparent Actor '%s' to '%s'.", actorName.c_str(), parentName.c_str());
 		}
 
 		if (succeeded)
@@ -2331,7 +1967,7 @@ void EditorApp::RenderHierarchyPanel()
 		StopAllEditTransactions();
 		selection->SelectActor(rootActorGuid);
 
-		DBG("EditorApp: Instantiated ActorImprint %s through command history.",
+		DBG("SceneEditorModule: Instantiated ActorImprint %s through command history.",
 			assetGuid.ToString().c_str());
 		return true;
 	};
@@ -2368,13 +2004,13 @@ void EditorApp::RenderHierarchyPanel()
 	}
 }
 
-void EditorApp::RenderInspectorPanel()
+void SceneEditorModule::RenderInspectorPanel()
 {
 	IEditorDocument* document = GetActiveEditDocument();
 	SceneBase* editScene = document ? document->GetWorkingScene() : nullptr;
 	EditorSelection* selection = document ? &document->GetSelection() : nullptr;
 	InspectorContext context;
-	context.assetManager = m_pAssetManager.get();
+	context.assetManager = m_pAssetManager;
 	context.scene = GetActiveScene();
 
 	InspectorState inspectorState = InspectorState::ReadOnly;
@@ -2681,7 +2317,7 @@ namespace
 	}
 }
 
-void EditorApp::RenderSceneViewPanel()
+void SceneEditorModule::RenderSceneViewPanel()
 {
 	EditorViewportContext* viewport = GetActiveViewportContext();
 	EditorSelection* selection = GetActiveSelection();
@@ -2933,7 +2569,7 @@ void EditorApp::RenderSceneViewPanel()
 	}
 }
 
-void EditorApp::RenderMenuBar()
+void SceneEditorModule::RenderMenuBar()
 {
 	IEditorDocument* document = GetActiveEditDocument();
 	SceneBase* editScene = document ? document->GetWorkingScene() : nullptr;
@@ -2950,7 +2586,7 @@ void EditorApp::RenderMenuBar()
 
 		if (activeDocument && !SaveEditorDocument(m_documentManager.GetActiveDocumentId()))
 		{
-			DBG("EditorApp: Save failed.");
+			DBG("SceneEditorModule: Save failed.");
 		}
 	};
 
@@ -2969,11 +2605,11 @@ void EditorApp::RenderMenuBar()
 
 		if (activeDocument && activeDocument->Undo())
 		{
-			DBG("EditorApp: Undo succeeded.");
+			DBG("SceneEditorModule: Undo succeeded.");
 		}
 		else
 		{
-			DBG("EditorApp: Undo failed.");
+			DBG("SceneEditorModule: Undo failed.");
 		}
 	};
 
@@ -2992,11 +2628,11 @@ void EditorApp::RenderMenuBar()
 
 		if (activeDocument && activeDocument->Redo())
 		{
-			DBG("EditorApp: Redo succeeded.");
+			DBG("SceneEditorModule: Redo succeeded.");
 		}
 		else
 		{
-			DBG("EditorApp: Redo failed.");
+			DBG("SceneEditorModule: Redo failed.");
 		}
 	};
 
@@ -3046,7 +2682,7 @@ void EditorApp::RenderMenuBar()
 		if (generated)
 		{
 			DBG(
-				"EditorApp: Generated %s template '%s'",
+				"SceneEditorModule: Generated %s template '%s'",
 				isBehavior ? "Behavior" : "class",
 				name.c_str());
 
@@ -3066,7 +2702,7 @@ void EditorApp::RenderMenuBar()
 	m_menuBar.Render(callbacks);
 }
 
-void EditorApp::RenderToolbar()
+void SceneEditorModule::RenderToolbar()
 {
 	IEditorDocument* document = GetActiveEditDocument();
 	Toolbar::Callbacks callbacks;
@@ -3097,7 +2733,7 @@ void EditorApp::RenderToolbar()
 	m_toolbar.Render(callbacks);
 }
 
-void EditorApp::RenderScriptsPanel()
+void SceneEditorModule::RenderScriptsPanel()
 {
 	SceneBase* editScene = GetEditScene();
 	ScriptsPanel::Callbacks callbacks;
@@ -3125,7 +2761,7 @@ void EditorApp::RenderScriptsPanel()
 				{
 					if (!fs::exists(path))
 					{
-						DBG("EditorApp: File '%s' does not exist.", path.c_str());
+						DBG("SceneEditorModule: File '%s' does not exist.", path.c_str());
 						return;
 					}
 
@@ -3140,14 +2776,14 @@ void EditorApp::RenderScriptsPanel()
 
 					if (GetLastError() != ERROR_SUCCESS)
 					{
-						DBG("EditorApp: Failed to open file '%s' in default editor.", path.c_str());
+						DBG("SceneEditorModule: Failed to open file '%s' in default editor.", path.c_str());
 					}
 				};
 
 			openFile(headerPath);
 			openFile(sourcePath);
 
-			DBG("EditorApp: Opening %s in default editor", name.c_str());
+			DBG("SceneEditorModule: Opening %s in default editor", name.c_str());
 		};
 
 	callbacks.canDelete = m_editorMode == EditorMode::Edit && editScene != nullptr;
@@ -3155,7 +2791,7 @@ void EditorApp::RenderScriptsPanel()
 	m_scriptsPanel.Render(callbacks, editScene);
 }
 
-void EditorApp::RenderTagManagerPanel()
+void SceneEditorModule::RenderTagManagerPanel()
 {
 	TagManagerPanel::Callbacks callbacks;
 	auto report = [this](const TagManagementResult& result)
@@ -3209,7 +2845,7 @@ void EditorApp::RenderTagManagerPanel()
 	m_tagManagerPanel.Render(m_projectSettings.GetUserTags(), callbacks);
 }
 
-void EditorApp::RenderDocumentDecisionModal()
+void SceneEditorModule::RenderDocumentDecisionModal()
 {
 	if (m_openDocumentDecisionPopup)
 	{
@@ -3369,7 +3005,7 @@ void EditorApp::RenderDocumentDecisionModal()
 	ImGui::EndPopup();
 }
 
-void EditorApp::RenderOperationDiagnosticModal()
+void SceneEditorModule::RenderOperationDiagnosticModal()
 {
 	if (m_openOperationDiagnosticPopup)
 	{
@@ -3396,7 +3032,7 @@ void EditorApp::RenderOperationDiagnosticModal()
 	ImGui::EndPopup();
 }
 
-void EditorApp::RenderAssetBrowserPanel()
+void SceneEditorModule::RenderAssetBrowserPanel()
 {
 	AssetBrowserPanel::Callbacks callbacks;
 
@@ -3445,7 +3081,7 @@ void EditorApp::RenderAssetBrowserPanel()
 					relativeDirectory,
 					name,
 					*m_pAssetManager,
-					m_engineContext,
+					m_context->engine,
 					createdGuid,
 					&error))
 				{
@@ -3548,7 +3184,7 @@ void EditorApp::RenderAssetBrowserPanel()
 			std::string& diagnostic)
 			{
 				return BrowseAnimationClipDirectory(
-					m_window.GetHandle(), *m_pAssetManager, directory, diagnostic);
+					m_context->window.GetHandle(), *m_pAssetManager, directory, diagnostic);
 			};
 
 		callbacks.onCreateAnimationClip = [this](
@@ -3576,7 +3212,7 @@ void EditorApp::RenderAssetBrowserPanel()
 	m_assetBrowserPanel.Render(callbacks, drops);
 }
 
-AssetBrowserPanel::AssetActions EditorApp::QueryAssetActions(const Guid& guid) const
+AssetBrowserPanel::AssetActions SceneEditorModule::QueryAssetActions(const Guid& guid) const
 {
 	AssetBrowserPanel::AssetActions result;
 
@@ -3658,7 +3294,7 @@ AssetBrowserPanel::AssetActions EditorApp::QueryAssetActions(const Guid& guid) c
 	return result;
 }
 
-void EditorApp::PerformAssetMove(const Guid& guid, const std::filesystem::path& directory)
+void SceneEditorModule::PerformAssetMove(const Guid& guid, const std::filesystem::path& directory)
 {
 	std::string error;
 	try
@@ -3687,7 +3323,7 @@ void EditorApp::PerformAssetMove(const Guid& guid, const std::filesystem::path& 
 	m_openOperationDiagnosticPopup = true;
 }
 
-void EditorApp::CompleteAssetPathChange(const Guid& guid, const std::string& path)
+void SceneEditorModule::CompleteAssetPathChange(const Guid& guid, const std::string& path)
 {
 	for (const auto& document : m_documentManager.GetDocuments())
 	{
@@ -3705,7 +3341,7 @@ void EditorApp::CompleteAssetPathChange(const Guid& guid, const std::string& pat
 	m_assetBrowserPanel.SelectAsset(guid);
 }
 
-bool EditorApp::PerformAssetAction(
+bool SceneEditorModule::PerformAssetAction(
 	AssetBrowserPanel::AssetAction action,
 	const Guid& guid,
 	std::string_view name)
@@ -3763,10 +3399,10 @@ bool EditorApp::PerformAssetAction(
 						guid,
 						*m_pAssetManager,
 						*m_pActorImprintSystem,
-						m_engineContext,
+						m_context->engine,
 						m_documentManager,
-						m_window.GetWidth(),
-						m_window.GetHeight(),
+						m_context->window.GetWidth(),
+						m_context->window.GetHeight(),
 						document);
 				
 				if (!opened)
@@ -3875,7 +3511,7 @@ bool EditorApp::PerformAssetAction(
 	}
 }
 
-void EditorApp::RebuildAssetBrowserView()
+void SceneEditorModule::RebuildAssetBrowserView()
 {
 	if (!m_pAssetManager)
 	{
@@ -3885,12 +3521,12 @@ void EditorApp::RebuildAssetBrowserView()
 	if (!m_assetBrowserPanel.RebuildView(*m_pAssetManager))
 	{
 		DBG(
-			"EditorApp: Asset Browser rebuild failed: %s",
+			"SceneEditorModule: Asset Browser rebuild failed: %s",
 			m_assetBrowserPanel.GetDiagnostic().c_str());
 	}
 }
 
-bool EditorApp::HandleWindowCloseRequest()
+bool SceneEditorModule::HandleWindowCloseRequest()
 {
 	if (m_allowWindowClose)
 	{
@@ -3915,38 +3551,17 @@ bool EditorApp::HandleWindowCloseRequest()
 	return true;
 }
 
-void EditorApp::CompleteExitRequest()
+void SceneEditorModule::CompleteExitRequest()
 {
 	m_allowWindowClose = true;
 	PostMessageW(
-		m_window.GetHandle(),
+		m_context->window.GetHandle(),
 		WM_CLOSE,
 		0,
 		0);
 }
 
-void EditorApp::ShutdownImGui()
-{
-	if (!ImGui::GetCurrentContext())
-	{
-		return;
-	}
-
-	if (m_imguiAdapter)
-	{
-		const auto result = m_imguiAdapter->Shutdown();
-		(void)result;
-		m_imguiAdapter.reset();
-	}
-
-	ImGui::GetIO().BackendFlags &= ~ImGuiBackendFlags_RendererHasTextures;
-	ImGui::GetIO().BackendFlags &= ~ImGuiBackendFlags_RendererHasVtxOffset;
-	ImGui::GetIO().BackendRendererName = nullptr;
-	ImGui_ImplWin32_Shutdown();
-	ImGui::DestroyContext();
-}
-
-SceneBase* EditorApp::GetActiveScene() const
+SceneBase* SceneEditorModule::GetActiveScene() const
 {
 	if (m_editorMode == EditorMode::Edit)
 	{
@@ -3961,41 +3576,41 @@ SceneBase* EditorApp::GetActiveScene() const
 	return nullptr;
 }
 
-IEditorDocument* EditorApp::GetActiveEditDocument()
+IEditorDocument* SceneEditorModule::GetActiveEditDocument()
 {
 	return m_documentManager.GetActiveDocument();
 }
 
-const IEditorDocument* EditorApp::GetActiveEditDocument() const
+const IEditorDocument* SceneEditorModule::GetActiveEditDocument() const
 {
 	return m_documentManager.GetActiveDocument();
 }
 
-SceneBase* EditorApp::GetEditScene() const
+SceneBase* SceneEditorModule::GetEditScene() const
 {
 	const IEditorDocument* document = GetActiveEditDocument();
 	return document ? const_cast<SceneBase*>(document->GetWorkingScene()) : nullptr;
 }
 
-EditorSelection* EditorApp::GetActiveSelection()
+EditorSelection* SceneEditorModule::GetActiveSelection()
 {
 	IEditorDocument* document = GetActiveEditDocument();
 	return document ? &document->GetSelection() : nullptr;
 }
 
-EditorViewportContext* EditorApp::GetActiveViewportContext()
+EditorViewportContext* SceneEditorModule::GetActiveViewportContext()
 {
 	IEditorDocument* document = GetActiveEditDocument();
 	return document ? &document->GetViewportContext() : nullptr;
 }
 
-const EditorViewportContext* EditorApp::GetActiveViewportContext() const
+const EditorViewportContext* SceneEditorModule::GetActiveViewportContext() const
 {
 	const IEditorDocument* document = GetActiveEditDocument();
 	return document ? &document->GetViewportContext() : nullptr;
 }
 
-void EditorApp::ApplySceneViewResizeRequest()
+void SceneEditorModule::ApplySceneViewResizeRequest()
 {
 	EditorViewportContext* viewport = GetActiveViewportContext();
 	SceneBase* editScene = GetEditScene();
@@ -4041,7 +3656,7 @@ void EditorApp::ApplySceneViewResizeRequest()
 	}
 }
 
-void EditorApp::ApplySceneRenderTargetSizeToScene(SceneBase& scene)
+void SceneEditorModule::ApplySceneRenderTargetSizeToScene(SceneBase& scene)
 {
 	if (m_editorRenderAssets)
 	{
@@ -4049,7 +3664,7 @@ void EditorApp::ApplySceneRenderTargetSizeToScene(SceneBase& scene)
 	}
 }
 
-void EditorApp::ApplySceneTransformGizmo(
+void SceneEditorModule::ApplySceneTransformGizmo(
 	Actor& actor,
 	Transform& transform,
 	const Transform3D& parentWorld,
@@ -4085,7 +3700,7 @@ void EditorApp::ApplySceneTransformGizmo(
 	}
 }
 
-void EditorApp::ApplyTransformPreview(Actor& actor, Transform& transform, const Transform3D& state)
+void SceneEditorModule::ApplyTransformPreview(Actor& actor, Transform& transform, const Transform3D& state)
 {
 	transform.SetLocalTransform(state);
 	actor.FlushTransform();
@@ -4096,7 +3711,7 @@ void EditorApp::ApplyTransformPreview(Actor& actor, Transform& transform, const 
 	}
 }
 
-void EditorApp::BeginTransformEdit(const Actor& actor, const Transform3D& before)
+void SceneEditorModule::BeginTransformEdit(const Actor& actor, const Transform3D& before)
 {
 	CancelRectTransformEdit();
 
@@ -4108,7 +3723,7 @@ void EditorApp::BeginTransformEdit(const Actor& actor, const Transform3D& before
 	m_transformEditTransaction = edit;
 }
 
-void EditorApp::EndTransformEdit(const Guid& actorGuid, const Transform3D& after)
+void SceneEditorModule::EndTransformEdit(const Guid& actorGuid, const Transform3D& after)
 {
 	if (!m_transformEditTransaction)
 	{
@@ -4144,7 +3759,7 @@ void EditorApp::EndTransformEdit(const Guid& actorGuid, const Transform3D& after
 	m_sceneViewPanel.ResetTransformGizmo();
 }
 
-void EditorApp::CancelTransformEdit()
+void SceneEditorModule::CancelTransformEdit()
 {
 	if (!m_transformEditTransaction)
 	{
@@ -4236,7 +3851,7 @@ namespace
 	}
 }
 
-void EditorApp::ApplyCanvasRectGizmo(Actor& actor, RectTransform& rect, const CanvasRectGizmo& gizmo)
+void SceneEditorModule::ApplyCanvasRectGizmo(Actor& actor, RectTransform& rect, const CanvasRectGizmo& gizmo)
 {
 	if (!m_rectTransformEditTransaction)
 	{
@@ -4279,7 +3894,7 @@ void EditorApp::ApplyCanvasRectGizmo(Actor& actor, RectTransform& rect, const Ca
 	}
 }
 
-void EditorApp::BeginRectTransformEdit(const Actor& actor, const RectTransformEditState& before,
+void SceneEditorModule::BeginRectTransformEdit(const Actor& actor, const RectTransformEditState& before,
 	const CanvasRectGizmo& gizmo)
 {
 	CancelTransformEdit();
@@ -4301,7 +3916,7 @@ void EditorApp::BeginRectTransformEdit(const Actor& actor, const RectTransformEd
 	m_rectTransformEditTransaction = edit;
 }
 
-void EditorApp::EndRectTransformEdit(const RectTransformEditState& after)
+void SceneEditorModule::EndRectTransformEdit(const RectTransformEditState& after)
 {
 	const auto& edit = *m_rectTransformEditTransaction;
 	if (edit.before == after)
@@ -4329,7 +3944,7 @@ void EditorApp::EndRectTransformEdit(const RectTransformEditState& after)
 	m_rectTransformEditTransaction.reset();
 }
 
-void EditorApp::CancelRectTransformEdit()
+void SceneEditorModule::CancelRectTransformEdit()
 {
 	if (!m_rectTransformEditTransaction)
 	{
@@ -4348,7 +3963,7 @@ void EditorApp::CancelRectTransformEdit()
 	}
 }
 
-CameraInfo EditorApp::BuildViewportCameraInfo(UINT viewportWidth, UINT viewportHeight)
+CameraInfo SceneEditorModule::BuildViewportCameraInfo(UINT viewportWidth, UINT viewportHeight)
 {
 	// Avoid zero division and invalid viewport sizes
 	if (viewportWidth == 0 || viewportHeight == 0)
@@ -4405,7 +4020,7 @@ CameraInfo EditorApp::BuildViewportCameraInfo(UINT viewportWidth, UINT viewportH
 	return cameraInfo;
 }
 
-ViewportOverlayData EditorApp::BuildViewportOverlayData(
+ViewportOverlayData SceneEditorModule::BuildViewportOverlayData(
 	UINT viewportWidth, UINT viewportHeight, CanvasRectGizmo* canvasGizmo)
 {
 	ViewportOverlayData overlayData;
@@ -4729,7 +4344,7 @@ ViewportOverlayData EditorApp::BuildViewportOverlayData(
 	return overlayData;
 }
 
-void EditorApp::SyncCanvasViewNavigation(const Canvas* editingCanvas)
+void SceneEditorModule::SyncCanvasViewNavigation(const Canvas* editingCanvas)
 {
 	EditorViewportContext* viewport = GetActiveViewportContext();
 
@@ -4755,7 +4370,7 @@ void EditorApp::SyncCanvasViewNavigation(const Canvas* editingCanvas)
 	navigation.zoom = 1.0f;
 }
 
-Vector2 EditorApp::CalculateCanvasViewExtent(UINT viewportWidth, UINT viewportHeight) const
+Vector2 SceneEditorModule::CalculateCanvasViewExtent(UINT viewportWidth, UINT viewportHeight) const
 {
 	// Fallback to viewport size if no scene or canvas is available
 	Vector2 referenceSize =
@@ -4800,7 +4415,7 @@ Vector2 EditorApp::CalculateCanvasViewExtent(UINT viewportWidth, UINT viewportHe
 	return extent;
 }
 
-void EditorApp::ApplySceneNavigationInput(
+void SceneEditorModule::ApplySceneNavigationInput(
 	const SceneNavigationInput& input,
 	float deltaTime)
 {
@@ -4874,7 +4489,7 @@ void EditorApp::ApplySceneNavigationInput(
 	}
 }
 
-std::optional<EditorCameraFocusBounds> EditorApp::BuildSelectedActorFocusBounds(
+std::optional<EditorCameraFocusBounds> SceneEditorModule::BuildSelectedActorFocusBounds(
 	SceneBase& scene)
 {
 	EditorSelection* selection = GetActiveSelection();
@@ -4963,7 +4578,7 @@ std::optional<EditorCameraFocusBounds> EditorApp::BuildSelectedActorFocusBounds(
 	return result;
 }
 
-void EditorApp::ApplyCanvasNavigationInput(const CanvasNavigationInput& input, UINT viewportWidth, UINT viewportHeight)
+void SceneEditorModule::ApplyCanvasNavigationInput(const CanvasNavigationInput& input, UINT viewportWidth, UINT viewportHeight)
 {
 	EditorViewportContext* viewport = GetActiveViewportContext();
 
@@ -5034,14 +4649,14 @@ void EditorApp::ApplyCanvasNavigationInput(const CanvasNavigationInput& input, U
 	navigation.zoom = newZoom;
 }
 
-void EditorApp::StopAllEditTransactions()
+void SceneEditorModule::StopAllEditTransactions()
 {
 	m_inspectorPanel.CancelActiveEdit();
 	CancelTransformEdit();
 	CancelRectTransformEdit();
 }
 
-bool EditorApp::IsPickingContextCurrent(const PickingImage& image)
+bool SceneEditorModule::IsPickingContextCurrent(const PickingImage& image)
 {
 	auto* viewport = GetActiveViewportContext();
 	auto* scene = GetActiveScene();
@@ -5074,7 +4689,7 @@ bool EditorApp::IsPickingContextCurrent(const PickingImage& image)
 	return result.IsSuccess() && info.revision == image.output.revision;
 }
 
-void EditorApp::RequestViewportPick(const Vector2& uv)
+void SceneEditorModule::RequestViewportPick(const Vector2& uv)
 {
 	CancelViewportPick();
 
@@ -5120,7 +4735,7 @@ void EditorApp::RequestViewportPick(const Vector2& uv)
 	m_displayedPickingImage.reset();
 }
 
-void EditorApp::ApplyViewportPick()
+void SceneEditorModule::ApplyViewportPick()
 {
 	if (!m_pendingPick)
 	{
@@ -5185,7 +4800,7 @@ void EditorApp::ApplyViewportPick()
 	}
 }
 
-void EditorApp::CancelViewportPick()
+void SceneEditorModule::CancelViewportPick()
 {
 	if (m_pendingPick)
 	{
@@ -5194,25 +4809,13 @@ void EditorApp::CancelViewportPick()
 	}
 }
 
-bool EditorApp::CheckRenderingResult(const rendering::Result& result)
+bool SceneEditorModule::CheckRenderingResult(const rendering::Result& result)
 {
-	if (result.IsSuccess())
+	if (m_context->checkRenderingResult(result))
 	{
 		return true;
 	}
 
-	// Resource preparation failed. Record the stop before queuing WM_QUIT:
-	// queued messages cannot stop the current C++ stack from reaching Submit.
 	m_renderingStopped = true;
-	DBG("Editor Renderer: %s", result.message.c_str());
-
-	if (result.failureKind == rendering::FailureKind::GpuCompletionUnknown)
-	{
-		ExitProcess(EXIT_FAILURE);
-	}
-
-	// Device loss and failed frame preparation end this rendering session.
-	// Destructors are safe only when Renderer has known GPU completion.
-	PostQuitMessage(EXIT_FAILURE);
 	return false;
 }

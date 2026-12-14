@@ -1,10 +1,12 @@
 # Optional CPU file conversion. The core 101Renderer target never links Assimp,
 # DirectXTex, Framework or ImGui as a consequence of this helper existing.
-add_library(101RendererAssets STATIC
-    src/AssetFiles.cpp
-    src/ShaderCompiler.cpp
-    src/ShaderVariantCompiler.cpp
-    src/MeshShaderVariants.cpp)
+file(GLOB_RECURSE RENDERER_ASSETS_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
+)
+
+add_library(101RendererAssets STATIC ${RENDERER_ASSETS_SOURCES})
 
 target_include_directories(101RendererAssets PUBLIC include PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party/Assimp/include"

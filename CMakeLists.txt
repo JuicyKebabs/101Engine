@@ -52,6 +52,7 @@ endif()
 if(ENGINE101_BUILD_ENGINE)
     add_subdirectory(Framework)
     add_subdirectory(Game/GameCode)
+    add_subdirectory(EditorCore)
     add_subdirectory(Editor)
     add_subdirectory(Game)
 
