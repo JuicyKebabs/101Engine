@@ -200,7 +200,7 @@ constexpr float kAssetRefreshIntervalSeconds = 0.5f;
 
 }
 
-bool SceneEditorModule::Initialize(editor::core::EditorContext& context)
+bool SceneEditorModule::Initialize(editor::EditorContext& context)
 {
 	m_context = &context;
 	m_pRenderer = context.engine.pRenderer;

@@ -14,7 +14,7 @@ class Window;
 // Access to the engine and its subsystem for the editor concrete implementation.
 //---------------------------------------------------------------------------------
 
-namespace editor::core
+namespace editor
 {
 
 struct EditorContext

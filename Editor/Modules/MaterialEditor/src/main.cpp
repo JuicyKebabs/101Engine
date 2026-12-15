@@ -1,34 +1,17 @@
 #include "EditorCore/EditorApplicationInstance.h"
 #include "Engine/Core/Path/ExecutablePath.h"
 #include "Engine/Core/Path/PathManager.h"
+#include "MaterialEditorModule.h"
 
 #include <cstdlib>
 #include <exception>
 #include <memory>
 #include <objbase.h>
 
-namespace
-{
-
-class MaterialEditorModule final : public editor::core::IEditorModule
-{
-public:
-	bool Initialize(editor::core::EditorContext&) override { return true; }
-	void Update(float) override {}
-	void DrawUI() override {}
-	void Finalize() override {}
-
-	rendering::Result AppendRenderData(rendering::FrameRenderData&) override
-	{
-		return {};
-	}
-};
-
-}
-
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
 {
 	const auto executablePath = GetExecutableDirectory() / L"101MaterialEditor.exe";
+
 	if (!PathManager::Initialize(executablePath.string()))
 	{
 		MessageBoxW(nullptr, L"project.101 is not found", L"101MaterialEditor", MB_OK);

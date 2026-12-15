@@ -41,7 +41,7 @@ enum class EditorMode
 	Play	// Play mode for testing the game
 };
 
-class SceneEditorModule final : public editor::core::IEditorModule
+class SceneEditorModule final : public editor::IEditorModule
 {
 	// Fixed resolution for the play viewport
 	// This should be moved to the data driven configuration in the future (e.g., from a project settings file)
@@ -53,7 +53,7 @@ public:
 	SceneEditorModule(const SceneEditorModule&) = delete;
 	SceneEditorModule& operator=(const SceneEditorModule&) = delete;
 
-	bool Initialize(editor::core::EditorContext& context) override;
+	bool Initialize(editor::EditorContext& context) override;
 	void Update(float deltaTime) override;
 	void DrawUI() override;
 	rendering::Result AppendRenderData(rendering::FrameRenderData& frame) override;
@@ -70,7 +70,7 @@ private:
 		ExitPlay
 	};
 
-	editor::core::EditorContext* m_context = nullptr;
+	editor::EditorContext* m_context = nullptr;
 	rendering::Renderer* m_pRenderer = nullptr; // Borrowed from EditorContext.
 	AssetManager* m_pAssetManager = nullptr;
 	std::unique_ptr<EditorRenderAssets> m_editorRenderAssets;
