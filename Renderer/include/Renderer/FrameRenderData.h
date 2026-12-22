@@ -16,7 +16,6 @@
 //The host constructs this value and passes it to SubmitFrameRenderData() in every frame.
 //----------------------------------------------------------------------------------------
 
-
 namespace rendering
 {
 

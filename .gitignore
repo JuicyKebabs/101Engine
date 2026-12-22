@@ -85,6 +85,7 @@ StyleCopReport.xml
 *.meta
 # Asset sidecars are the authoritative GUID identity used by serialized references.
 !/asset/**/*.meta
+!/Editor/Modules/MaterialEditor/assets/DefaultMaterial.matshader.meta
 *.obj
 *.iobj
 *.pch

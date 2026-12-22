@@ -1,6 +1,7 @@
 #include "AssetCreationPath.h"
 
 #include "Engine/Resource/AssetManager.h"
+#include "Engine/Core/String/StringEncoding.h"
 #include <Windows.h>
 #include <algorithm>
 #include <cwchar>
@@ -166,7 +167,9 @@ bool AssetCreationPath::CheckAvailable(
 
 			if (dataCollision || metadataCollision)
 			{
-				outError = "An asset or .meta file with this name already exists.";
+				outError = dataCollision ? "The destination asset already exists: "
+										 : "The destination metadata already exists: ";
+				outError += StringEncoding::WideToUtf8(entry.path().native());
 				return false;
 			}
 		}

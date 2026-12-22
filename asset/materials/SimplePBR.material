@@ -1,27 +1,32 @@
 {
-  "version": 1,
-  "shader": "{79121594-F3CD-4CF9-8F62-E720436A5448}",
-  "renderSettings": {
-    "blend": "Opaque",
-    "depth": "ReadWrite",
-    "cull": "Back",
-    "fill": "Solid"
-  },
   "parameters": [
     {
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
       "name": "BaseColor",
-      "type": "Float4",
-      "default": [1.0, 1.0, 1.0, 1.0]
+      "type": "Float4"
     },
     {
+      "default": 0.6100000143051147,
       "name": "Metallic",
-      "type": "Float",
-      "default": 0.1
+      "type": "Float"
     },
     {
+      "default": 0.20000000298023224,
       "name": "Roughness",
-      "type": "Float",
-      "default": 0.2
+      "type": "Float"
     }
-  ]
+  ],
+  "renderSettings": {
+    "blend": "Opaque",
+    "cull": "Back",
+    "depth": "ReadWrite",
+    "fill": "Solid"
+  },
+  "shader": "{79121594-F3CD-4CF9-8F62-E720436A5448}",
+  "version": 1
 }

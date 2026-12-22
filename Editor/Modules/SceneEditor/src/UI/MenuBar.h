@@ -1,6 +1,8 @@
 #pragma once
+
 #include <functional>
 #include <string>
+
 //--------------------------------------------------------------------------------
 // MenuBar class
 // This class encapsulates the rendering and logic of the editor's main menu bar.

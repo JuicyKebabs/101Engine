@@ -2,7 +2,7 @@
 #include "Engine/Scene/ComponentRegistry.h"
 #include "Engine/Actor/ActorTag.h"
 #include "Engine/Scene/SceneBase.h"
-#include "UI/Inspector/AssetPicker.h"
+#include "EditorCore/UI/AssetPicker.h"
 #include "UI/EditorUI.h"
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"

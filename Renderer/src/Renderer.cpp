@@ -1448,6 +1448,35 @@ Result Renderer::GetGeometryData(GeometryHandle handle, GeometryData& output) co
 	return m_pImpl->drawResources->GetGeometryData(handle, output);
 }
 
+Result Renderer::GetMaterialDesc(MaterialHandle handle, ShaderMaterialDesc& output) const
+{
+	return ResourceCall(
+		[&]() -> Result
+		{
+			auto result = m_pImpl->CheckPublicCall();
+			
+			if (!result.IsSuccess())
+			{
+				return result;
+			}
+
+			const auto* material = m_pImpl->drawResources->FindContent(handle);
+
+			if (!material)
+			{
+				return { false, "Material target unavailable" };
+			}
+
+			ShaderMaterialDesc copy;
+			copy.shader = material->shader;
+			copy.renderSettings = material->renderSettings;
+			copy.parameters = material->desc.parameters;
+			output = std::move(copy);
+
+			return {};
+		});
+}
+
 Result Renderer::GetShaderMetadata(ShaderHandle handle, ShaderMetadata& output) const
 {
 	return ResourceCall(

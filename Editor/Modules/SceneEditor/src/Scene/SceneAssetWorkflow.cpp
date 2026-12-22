@@ -1,14 +1,15 @@
 #include "SceneAssetWorkflow.h"
 #include "Core/AssetFileWorkflow.h"
-#include "Core/AssetCreationPath.h"
-#include "Engine/Core/GUID/GuidGenerator.h"
 #include "Engine/Resource/AssetManager.h"
 #include "Engine/Scene/SceneWriter.h"
 
-#include <Windows.h>
+#include "nlohmann/json.hpp"
+
 #include <algorithm>
 #include <cctype>
+#include <exception>
 #include <filesystem>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -23,11 +24,6 @@ bool Fail(SceneAssetWorkflowError* error, const fs::path& path, std::string mess
 	}
 
 	return false;
-}
-
-bool Move(const fs::path& from, const fs::path& to)
-{
-	return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
 }
 
 }
@@ -120,51 +116,40 @@ bool SceneAssetWorkflow::Create(
 		return false;
 	}
 
-	fs::path directory;
-	std::string pathError;
+	const std::string filename = normalizedName + ".scene";
+	const fs::path relativePath = relativeDirectory / fs::u8path(filename);
 
-	if (!AssetCreationPath::ResolveDirectory(assetManager, relativeDirectory, directory, pathError))
+	nlohmann::json sceneJson;
+
+	try
 	{
-		return Fail(outError, relativeDirectory, pathError);
+		if (!SceneWriter::SerializeScene(&scene, sceneJson))
+		{
+			return Fail(outError, relativePath, "Could not serialize the initial Scene.");
+		}
+
+		std::string diagnostic;
+
+		bool success = AssetFileWorkflow::CreateGenerated(
+			assetManager,
+			relativeDirectory,
+			normalizedName,
+			L".scene",
+			sceneJson.dump(4),
+			outGuid,
+			diagnostic);
+
+		if (!success)
+		{
+			return Fail(outError, relativePath, std::move(diagnostic));
+		}
+	}
+	catch (const std::exception& exception)
+	{
+		return Fail(outError, relativePath, exception.what());
 	}
 
-	const fs::path destination = directory / fs::u8path(normalizedName + ".scene");
-
-	if (!AssetCreationPath::CheckAvailable(directory, destination.filename(), pathError))
-	{
-		return Fail(outError, destination, pathError);
-	}
-
-	std::error_code error;
-
-	if (!SceneWriter::SaveScene(destination.string(), &scene))
-	{
-		return Fail(outError, destination, "Could not save the initial Scene.");
-	}
-
-	AssetCatalogError catalogError;
-
-	if (!assetManager.Refresh(&catalogError))
-	{
-		fs::remove(destination, error);
-		fs::remove(destination.string() + ".meta", error);
-		assetManager.Refresh();
-		return Fail(outError, catalogError.path, catalogError.message);
-	}
-
-	const std::string relative = destination.lexically_relative(assetManager.GetAssetRoot()).generic_string();
-	const AssetEntry* entry = assetManager.GetAssetEntryByPath(relative);
-
-	if (!entry || entry->type != AssetType::Scene)
-	{
-		fs::remove(destination, error);
-		fs::remove(destination.string() + ".meta", error);
-		assetManager.Refresh();
-		return Fail(outError, destination, "The created Scene was not published by the Asset Catalog.");
-	}
-
-	outGuid = entry->guid;
-	outPath = destination.string();
+	outPath = assetManager.GetAssetPath(outGuid);
 	return true;
 }
 

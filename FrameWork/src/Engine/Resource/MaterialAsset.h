@@ -21,13 +21,77 @@ struct MaterialAssetParameter
 {
 	std::string name;
 	MaterialAssetValue defaultValue;
+
+	bool operator==(const MaterialAssetParameter& other) const;
 };
 
+// Helper function to convert a MaterialAssetParameter to a rendering::MaterialParameter.
+// Both parameter definition cannot be integrated into a single structure
+// because the way to reference texture is different between the asset and the runtime.
+// The asset uses a GUID to reference the texture, while the runtime uses a TextureHandle.
+// So the template function TextureResolver is required to resolve the GUID to a TextureHandle.
+template<class TextureResolver>
+rendering::Result ConvertMaterialParameter(
+	const MaterialAssetParameter& source,
+	TextureResolver&& resolveTexture,
+	rendering::MaterialParameter& output)
+{
+	rendering::MaterialParameter candidate;
+	candidate.name = source.name;
+
+	// Resolve the asset default value to a runtime value.
+	const auto result = std::visit(
+		[&](const auto& value) -> rendering::Result
+		{
+			// Get the type of the value in the variant.
+			using Value = std::decay_t<decltype(value)>;
+
+			if constexpr (std::is_same_v<Value, Guid>)
+			{// Resolve the texture handle with the provided resolver function.
+				const rendering::TextureHandle handle = resolveTexture(value);
+
+				if (handle == rendering::TextureHandle{})
+				{
+					return {
+						false,
+						"Material parameter '" + source.name +
+							"': failed to resolve texture " + value.ToString()
+					};
+				}
+
+				candidate.value = handle;
+			}
+			else
+			{// Just assign the value directly to the runtime parameter.
+				candidate.value = value;
+			}
+
+			return {};
+		},
+		source.defaultValue);
+
+	if (!result.IsSuccess())
+	{
+		return result;
+	}
+
+	output = std::move(candidate);
+	return {};
+}
+
+// On memory representation of a material asset.
 struct MaterialAsset
 {
 	Guid shader;										// GUID of the .matshader file.
 	rendering::MaterialRenderSettings renderSettings;	// Render pipeline settings for this material.
 	std::vector<MaterialAssetParameter> parameters;		// Parameters which are defined in the material shader and can be overridden for this material.
+
+	bool operator==(const MaterialAsset& other) const
+	{
+		return shader == other.shader &&
+			renderSettings == other.renderSettings &&
+			parameters == other.parameters;
+	}
 };
 
 rendering::Result LoadMaterialAsset(const std::filesystem::path& path, MaterialAsset& output);

@@ -14,7 +14,7 @@
 #include "Renderer/Win32WindowOutputDesc.h"
 #include "RendererAssets/ShaderVariantCompiler.h"
 #include "Rendering/EditorImGuiAdapter.h"
-#include "EditorCore/EditorTheme.h"
+#include "EditorCore/UI/EditorTheme.h"
 #include "backends/imgui_impl_win32.h"
 
 #include <cstdlib>

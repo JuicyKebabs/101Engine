@@ -1,10 +1,10 @@
 #include "Engine/Graphics/RenderingConversions.h"
 #include "UI/EditorUI.h"
 #include <cfloat>
-#include "EditorCore/EditorTheme.h"
+#include "EditorCore/UI/EditorTheme.h"
 #include "imgui.h"
 #include "Engine/Resource/AssetManager.h"
-#include "UI/Inspector/AssetPicker.h"
+#include "EditorCore/UI/AssetPicker.h"
 
 namespace
 {

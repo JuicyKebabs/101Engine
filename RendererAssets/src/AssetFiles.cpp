@@ -518,6 +518,7 @@ Result LoadTexture(const std::filesystem::path& absoluteBaseDirectory, const std
 	}
 
 	const bool oneImage = metadata.dimension == DirectX::TEX_DIMENSION_TEXTURE2D && metadata.arraySize == 1;
+	
 	if (!oneImage || metadata.IsCubemap())
 	{
 		return Failure("Only a single 2D Texture with mip levels is supported.");

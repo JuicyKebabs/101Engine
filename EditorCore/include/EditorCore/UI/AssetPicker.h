@@ -1,7 +1,7 @@
 #pragma once
 #include "Engine/Core/GUID/Guid.h"
 #include "Engine/Resource/AssetManager.h"
-#include "UI/AssetDragDropPayload.h"
+#include "EditorCore/UI/AssetDragDropPayload.h"
 
 //------------------------------------------------------------
 // AssetPicker
@@ -16,6 +16,7 @@ namespace AssetPicker
 		const EditorAssetDragDropPayload& payload,
 		const Guid& currentAssetId,
 		Guid& outSelectedAssetId);
+
 	bool Draw(
 		const char* label,
 		const AssetManager& assetManager,

@@ -73,6 +73,30 @@ struct ModelAnimationMetadata
 	double ticksPerSecond = 30;									// Ticks per second for the animation clip.
 };
 
+// CachedModel contains the datas which constract the model and the revision number.
+// A model is consisted of geometries which shape the model,
+// and the datas which describe the model's node hierarchy and skinning data.
+// This also has the information about texture dependencies of the model,
+// which is used to track the texture assets described in the source model file.
+struct CachedModel
+{
+	std::vector<GeometryInfo> placements;
+	std::vector<rendering::GeometryHandle> registeredGeometries;
+	std::vector<rendering::assets::ModelNode> nodes;
+	std::vector<rendering::assets::MeshSkinData> meshSkins;
+	std::vector<ModelAnimationMetadata> animation;
+	std::vector<std::string> textureDependencies;
+	std::vector<Guid> textureAssetDependencies;
+	std::uint64_t revision = 0;
+};
+
+struct CachedMaterial
+{
+	rendering::MaterialHandle handle;
+	Guid shader;
+	std::vector<Guid> textures;
+};
+
 class AssetManager
 {
 public:
@@ -94,8 +118,30 @@ public:
 		AssetCatalogError* outError = nullptr
 	);
 
+	// Load and unload assets by GUID.
+	rendering::Result LoadAsset(const Guid& guid);
+	rendering::Result UnloadAsset(const Guid& guid);
+
+	// Uniform interface for accessing loaded assets of different types.
+	using LoadedAsset = std::variant<
+		std::reference_wrapper<const CachedModel>,
+		rendering::TextureHandle,
+		rendering::MaterialShaderHandle,
+		rendering::MaterialHandle,
+		AudioHandle,
+		AnimationClipHandle>;
+
+	// Find a identifier to the loaded asset.
+	// Returns std::nullopt if the asset is not loaded.
+	std::optional<LoadedAsset> FindLoadedAsset(const Guid& guid) const;
+
 	// Transactional catalog refresh. Failure preserves catalog and pending events.
 	bool Refresh(AssetCatalogError* outError = nullptr);
+
+	// Replace the currently loaded assets with the desired assets.
+	// Keep the assets that are loaded and desired, and unload the assets that are loaded but not desired.
+	rendering::Result ReplaceLoadedAsset(std::span<const Guid> desiredAssets);
+
 	bool NotifyAssetChanged(const std::string& relativePath, AssetCatalogError* outError = nullptr);
 
 	// Queues a content-only change for an identity already validated by this
@@ -117,6 +163,7 @@ public:
 	rendering::TextureHandle GetTextureHandle(SceneBase& scene, const Guid& guid);
 	AudioHandle GetAudioHandle(const Guid& guid);
 	AudioHandle GetAudioHandleByPath(const std::string& relativePath);
+	rendering::MaterialShaderHandle GetMaterialShaderHandle(const Guid& guid);
 
 	std::optional<SkinnedModelView> FindLoadedSkinnedModel(const Guid& guid) const;
 	std::optional<AnimationClipHandle> LoadAnimationClip(const Guid& guid);
@@ -137,6 +184,8 @@ private:
 
 	std::string m_assetRoot;	// Root directory for assets
 
+	std::vector<Guid> m_loadedAssets;	// List of currently loaded assets.
+
 	struct FileState
 	{
 		std::filesystem::file_time_type writeTime;
@@ -149,26 +198,9 @@ private:
 	std::unordered_map<Guid, FileState> m_fileStates;
 	std::vector<AssetChange> m_pendingChanges;
 
-	//------------------------------------------------------------------------------------
+	//------------------------------------------------------------------------------------------------
 	// Model cache (actual data is managed by Renderer)
-	// CachedModel contains the datas which constract the model and the revision number.
-	// A model is consisted of geometries which shape the model,
-	// and the datas which describe the model's node hierarchy and skinning data.
-	// This also has the information about texture dependencies of the model,
-	// which is used to track the texture assets described in the source model file.
-	//------------------------------------------------------------------------------------
-	struct CachedModel
-	{
-		std::vector<GeometryInfo> placements;
-		std::vector<rendering::GeometryHandle> registeredGeometries;
-		std::vector<rendering::assets::ModelNode> nodes;
-		std::vector<rendering::assets::MeshSkinData> meshSkins;
-		std::vector<ModelAnimationMetadata> animation;
-		std::vector<std::string> textureDependencies;
-		std::vector<Guid> textureAssetDependencies;
-		std::uint64_t revision = 0;
-	};
-
+	//------------------------------------------------------------------------------------------------
 	std::unordered_map<Guid, CachedModel> m_loadedModels;
 	std::uint64_t m_nextModelRevision = 1;
 
@@ -179,8 +211,10 @@ private:
 	std::unordered_map<std::string, rendering::TextureHandle> m_dependencyTextures;
 
 	//------------------------------------------------------------------------------------------------
-	// Shader cache (actual data is managed by Renderer)
+	// Material cache (actual data is managed by Renderer)
 	//------------------------------------------------------------------------------------------------
+	std::unordered_map<Guid, rendering::MaterialHandle> m_loadedMaterials;
+	std::unordered_map<Guid, CachedMaterial> m_loadedMaterials;
 	std::unordered_map<Guid, rendering::MaterialShaderHandle> m_loadedMaterialShaders;
 
 	//------------------------------------------------------------------------------------------------
@@ -223,4 +257,10 @@ private:
 	// Scans root directory recursively and creates or resolves a GUID for each asset file via .meta sidecar file.
 	// No asset is loaded at this time, only the catalog is built.
 	bool ScanAssetDirectory(const std::string& rootDir, const std::string& notifiedPath, AssetCatalogError* outError);
+
+	// Helper function to identify shader asset type
+	// based on file extension and optional type string.
+	static AssetType IdentifyShaderAsset(
+		const std::string& extension,
+		const std::string& typeStr);
 };

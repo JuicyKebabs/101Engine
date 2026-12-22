@@ -742,7 +742,6 @@ add_executable(ActorImprintWorkflowTests
 	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/EditorDocumentManager.cpp
 	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/Document/IEditorDocument.cpp
 	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/AssetBrowserPanel.cpp
-	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/Inspector/AssetPicker.cpp
 	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/EditorUI.cpp
 	${CMAKE_SOURCE_DIR}/Editor/Modules/SceneEditor/src/UI/HierarchyPanel.cpp
 	${CMAKE_SOURCE_DIR}/third_party/ImGui/imgui.cpp

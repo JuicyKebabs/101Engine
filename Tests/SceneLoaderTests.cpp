@@ -11,6 +11,7 @@
 #include "Engine/Core/Path/ExecutablePath.h"
 #include "Engine/Core/Reflection/PropertyMetadata.h"
 #include "Engine/Resource/AssetManager.h"
+#include "Engine/Resource/MetaFile.h"
 #include "Engine/Scene/ComponentRegistry.h"
 #include "Engine/Scene/SceneBase.h"
 #include "Engine/Scene/SceneLoader.h"
@@ -1143,6 +1144,8 @@ namespace
 				("101Engine_SceneLoaderAssetType_" + GuidGenerator::Generate().ToString());
 			fs::create_directories(directory);
 			std::ofstream(directory / "texture.png").put('\0');
+			Check(MetaFile::Save((directory / "texture.png").string(), GuidGenerator::Generate()),
+				"Write texture fixture metadata");
 
 			AssetManager assetManager;
 			const bool catalogReady = assetManager.Initialize(directory.string(), nullptr, nullptr);

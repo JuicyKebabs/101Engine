@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "shader": "{159DA7AD-7C83-4CCB-99D8-F0DE91D21403}",
+  "renderSettings": {
+    "blend": "Opaque",
+    "depth": "ReadWrite",
+    "cull": "Back",
+    "fill": "Solid"
+  },
+  "parameters": [
+    {
+      "name": "BaseTexture",
+      "type": "Texture2D",
+      "default": "{35B0767D-C8F1-436B-BD9B-B23EE93E808D}"
+    }
+  ]
+}

@@ -11,6 +11,11 @@ struct ShaderSource
 {
 	std::filesystem::path logicalPath;	// Path inside the supplied source set.
 	std::string text;					// Requires UTF-8 encoding.
+
+	bool operator==(const ShaderSource& other) const
+	{
+		return logicalPath == other.logicalPath && text == other.text;
+	}
 };
 
 struct ShaderDefine
@@ -23,6 +28,11 @@ struct MaterialShaderDesc
 {
 	ShaderSource source;
 	std::vector<ShaderSource> includes;
+
+	bool operator==(const MaterialShaderDesc& other) const
+	{
+		return source == other.source && includes == other.includes;
+	}
 };
 
 struct VertexFactoryDesc

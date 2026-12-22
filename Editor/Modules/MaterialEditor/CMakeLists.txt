@@ -8,8 +8,9 @@ add_executable(101MaterialEditor WIN32
     "${CMAKE_SOURCE_DIR}/Config/Windows/101Engine.manifest"
 )
 
-target_link_libraries(101MaterialEditor PRIVATE 101EditorCore ole32)
-add_dependencies(101MaterialEditor EngineShaderAssets)
+target_include_directories(101MaterialEditor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(101MaterialEditor PRIVATE 101EditorCore ole32 shell32)
+add_dependencies(101MaterialEditor EditorShaderAssets EngineShaderAssets)
 
 add_custom_command(TARGET 101MaterialEditor POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

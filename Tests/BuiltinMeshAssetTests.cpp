@@ -60,6 +60,8 @@ namespace
 	{
 		Fixture fixture;
 		{ std::ofstream file(fixture.root / "project.obj"); file << "# catalog-only test"; }
+		Check(MetaFile::Save((fixture.root / "project.obj").string(), GuidGenerator::Generate()),
+			"Write project mesh fixture metadata");
 
 		AssetManager assets;
 		Check(assets.Initialize(fixture.root.string(), nullptr, nullptr),

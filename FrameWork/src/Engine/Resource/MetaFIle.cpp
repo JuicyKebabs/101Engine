@@ -4,7 +4,7 @@
 #include <fstream>
 #include <filesystem>
 
-std::optional<Guid> MetaFile::TryLoad(const std::string& path)
+std::optional<MetaFile::Metadata> MetaFile::TryLoadMetadata(const std::string& path)
 {
 	try
 	{
@@ -17,16 +17,18 @@ std::optional<Guid> MetaFile::TryLoad(const std::string& path)
 
 		bool duplicateGuid = false;
 		bool sawGuid = false;
-		auto callback = [&](int depth, nlohmann::json::parse_event_t event, nlohmann::json& value)
-		{
-			if (depth == 1 && event == nlohmann::json::parse_event_t::key && value == "guid")
-			{
-				duplicateGuid = sawGuid;
-				sawGuid = true;
-			}
 
-			return true;
-		};
+		auto callback = [&](int depth, nlohmann::json::parse_event_t event, nlohmann::json& value)
+			{
+				if (depth == 1 && event == nlohmann::json::parse_event_t::key && value == "guid")
+				{
+					duplicateGuid = sawGuid;
+					sawGuid = true;
+				}
+
+				return true;
+			};
+		
 		const auto json = nlohmann::json::parse(file, callback);
 
 		if (file.bad() || duplicateGuid || !json.is_object() || !json.contains("guid") || !json["guid"].is_string())
@@ -42,15 +44,38 @@ std::optional<Guid> MetaFile::TryLoad(const std::string& path)
 			return std::nullopt;
 		}
 
-		return guid;
+		MetaFile::Metadata metadata{ guid, std::nullopt };
+
+		if (const auto type = json.find("type"); type != json.end())
+		{
+			if (!type->is_string())
+			{
+				return std::nullopt;
+			}
+
+			metadata.type = type->get<std::string>();
+		}
+
+		return metadata;
 	}
 	catch (const std::exception&)
 	{
 		return std::nullopt;
 	}
+
 }
 
-bool MetaFile::Save(const std::string& path, const Guid& guid, WriteMode mode)
+std::optional<Guid> MetaFile::TryLoad(const std::string& path)
+{
+	const auto metadata = TryLoadMetadata(path);
+	return metadata ? std::optional<Guid>{metadata->guid} : std::nullopt;
+}
+
+bool MetaFile::Save(
+	const std::string& path,
+	const Guid& guid,
+	WriteMode mode,
+	std::string_view type)
 {
 	if (!guid.IsValid())
 	{
@@ -59,11 +84,18 @@ bool MetaFile::Save(const std::string& path, const Guid& guid, WriteMode mode)
 
 	std::string metaPath = path + ".meta";
 
-	// Create a JSON object and set the "guid" field to the string representation of the provided Guid
+	// Create a JSON object.
 	nlohmann::json j;
 	j["guid"] = guid.ToString();
 
+	if (!type.empty())
+	{
+		j["type"] = std::string(type);
+	}
+
 	const auto contents = j.dump(4);
+
+	// Create or overwrite the .meta file with the specified write mode.
 	const HANDLE file = CreateFileW(
 		std::filesystem::path(metaPath).c_str(),
 		GENERIC_WRITE,
@@ -79,6 +111,8 @@ bool MetaFile::Save(const std::string& path, const Guid& guid, WriteMode mode)
 	}
 
 	DWORD written = 0;
+
+	// Write the contents to the file and check whether the write was successful.
 	const bool success = WriteFile(
 		file,
 		contents.data(),
@@ -86,6 +120,8 @@ bool MetaFile::Save(const std::string& path, const Guid& guid, WriteMode mode)
 		&written,
 		nullptr) &&
 		written == contents.size() && FlushFileBuffers(file);
+
 	const bool closed = CloseHandle(file) != FALSE;
+	
 	return success && closed;
 }

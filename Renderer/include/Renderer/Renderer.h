@@ -106,6 +106,7 @@ public:
 	// Query accepted local Bounds and matching Content revision as an owned value.
 	// Destroy-requested registrations reject new queries; upload readiness is unrelated.
 	RENDERER_API Result GetGeometryData(GeometryHandle handle, GeometryData& output) const;
+	RENDERER_API Result GetMaterialDesc(MaterialHandle handle, ShaderMaterialDesc& output) const;
 
 	// Query APIs for resources
 	RENDERER_API Result GetShaderMetadata(ShaderHandle handle,ShaderMetadata& output) const;

@@ -75,14 +75,19 @@ namespace
 		Fixture fixture;
 		const auto imprint = fixture.Add("a.IMPRINT");
 		std::ofstream(fixture.root / "texture.png").put('x');
+		std::ofstream(fixture.root / "unimported.png").put('x');
+		const Guid textureId = GuidGenerator::Generate();
+		Check(MetaFile::Save((fixture.root / "texture.png").string(), textureId),
+			"Write texture fixture metadata");
 		AssetManager assets;
 		Check(assets.Initialize(fixture.root.string(), nullptr, nullptr), "Catalog discovers mixed asset types");
 		const auto* texture = assets.GetAssetEntryByPath("texture.png");
 		Check(texture && texture->type == AssetType::Texture, "Existing texture discovery still works");
 		if (!texture) return;
-		const auto textureId = texture->guid;
-		Check(MetaFile::TryLoad((fixture.root / "texture.png").string()) == textureId,
-			"Missing sidecar gets a persistent nonzero identity");
+		Check(texture->guid == textureId, "Texture uses its explicit metadata identity");
+		Check(!assets.GetAssetEntryByPath("unimported.png") &&
+			!fs::exists(fixture.root / "unimported.png.meta"),
+			"Scanning skips unimported files without creating metadata");
 		auto changes = assets.TakePendingChanges();
 		Check(changes.size() == 2 &&
 			HasChange(changes, AssetChangeKind::Added, AssetType::ActorImprint, imprint, "a.IMPRINT") &&

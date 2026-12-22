@@ -6,6 +6,7 @@
 #include "Engine/Core/GUID/GuidGenerator.h"
 #include "Engine/Graphics/RenderSystem.h"
 #include "Engine/Resource/AssetManager.h"
+#include "Engine/Resource/MetaFile.h"
 #include "Engine/Resource/MaterialAsset.h"
 #include "Engine/Resource/RenderAssetResources.h"
 #include "Engine/Scene/SceneBase.h"
@@ -293,7 +294,7 @@ ShaderVariantBytecodeProvider PreparePackagedMaterialReader(
 	const Guid& shaderId, const MaterialShaderDesc& simplePbr)
 {
 	ShaderVariantSources variant;
-	Check(LoadProjectMaterialShader(root, "Moved/Unlit.matshader", shaderId,
+	Check(LoadProjectMaterialShader(root, "Moved/Unlit.hlsl", shaderId,
 		definitions.materialIncludes, variant.material));
 	variant.vertexFactory = definitions.staticMesh;
 	variant.pass = definitions.forward;
@@ -361,8 +362,12 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	Check(fs::create_directory(root), "Could not create test directory.");
 	TestDirectory directory;
 	directory.path = root;
-	fs::copy_file(shaders / "MeshVariants/UnlitMaterial.hlsl", directory.path / "Unlit.matshader");
+	fs::copy_file(shaders / "MeshVariants/UnlitMaterial.hlsl", directory.path / "Unlit.hlsl");
 	fs::copy_file(whiteTexture, directory.path / "White.png");
+	Check(MetaFile::Save((root / "Unlit.hlsl").string(), GuidGenerator::Generate(),
+		MetaFile::WriteMode::CreateNew, "MaterialShader"), "Write shader fixture metadata.");
+	Check(MetaFile::Save((root / "White.png").string(), GuidGenerator::Generate()),
+		"Write texture fixture metadata.");
 
 	const auto materialPath = directory.path / "Red.material";
 	Guid materialId;
@@ -372,7 +377,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	{
 		AssetManager catalog;
 		Check(catalog.Initialize(directory.path.string(), nullptr, nullptr, &error), error.message);
-		const auto* shader = catalog.GetAssetEntryByPath("Unlit.matshader");
+		const auto* shader = catalog.GetAssetEntryByPath("Unlit.hlsl");
 		const auto* texture = catalog.GetAssetEntryByPath("White.png");
 		Check(shader && shader->type == AssetType::MaterialShader, "Expected a Material Shader in the catalog.");
 		Check(texture && texture->type == AssetType::Texture, "Expected a Texture in the catalog.");
@@ -390,6 +395,8 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 		AddParameter(asset, "AlphaCutoff", 0.0f);
 		AddParameter(asset, "BaseTexture", textureId);
 		Check(SaveMaterialAsset(materialPath, asset));
+		Check(MetaFile::Save(materialPath.string(), GuidGenerator::Generate()),
+			"Write material fixture metadata.");
 		Check(catalog.Refresh(&error), error.message);
 		const auto* material = catalog.GetAssetEntryByPath("Red.material");
 		Check(material && material->type == AssetType::Material, "Expected a MaterialAsset in the catalog.");
@@ -397,7 +404,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	}
 
 	fs::create_directory(directory.path / "Moved");
-	MoveAssetWithMetadata(directory.path / "Unlit.matshader", directory.path / "Moved/Unlit.matshader");
+	MoveAssetWithMetadata(directory.path / "Unlit.hlsl", directory.path / "Moved/Unlit.hlsl");
 	MoveAssetWithMetadata(directory.path / "White.png", directory.path / "Moved/White.png");
 	MaterialAsset loaded;
 	Check(LoadMaterialAsset(materialPath, loaded));
@@ -412,7 +419,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	Check(assets::LoadMeshShaderDefinitions(shaders / "MeshVariants", definitions));
 	MaterialShaderDesc simplePbr;
 	const fs::path assetRoot = whiteTexture.parent_path().parent_path();
-	Check(LoadProjectMaterialShader(assetRoot, "materials/SimplePBR.matshader", GuidGenerator::Generate(),
+	Check(LoadProjectMaterialShader(assetRoot, "materials/SimplePBR.hlsl", GuidGenerator::Generate(),
 		definitions.materialIncludes, simplePbr));
 
 	rendering::Renderer renderer;
@@ -432,7 +439,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	Check(catalog.Initialize(directory.path.string(), &renderer, &renderAssets, &error), error.message);
 	const auto* movedShader = catalog.GetAssetEntry(shaderId);
 	const auto* movedTexture = catalog.GetAssetEntry(textureId);
-	Check(movedShader && movedShader->relativePath == "Moved/Unlit.matshader", "Shader GUID did not follow the move.");
+	Check(movedShader && movedShader->relativePath == "Moved/Unlit.hlsl", "Shader GUID did not follow the move.");
 	Check(movedTexture && movedTexture->relativePath == "Moved/White.png", "Texture GUID did not follow the move.");
 	const auto* reopenedMaterial = catalog.GetAssetEntry(materialId);
 	Check(reopenedMaterial && reopenedMaterial->relativePath == "Red.material", "Material GUID changed after reopening the catalog.");

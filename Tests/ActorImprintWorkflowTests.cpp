@@ -13,10 +13,10 @@
 #include "Engine/Resource/AssetManager.h"
 #include "Engine/Resource/MetaFile.h"
 #include "Engine/Scene/SceneBase.h"
-#include "UI/AssetDragDropPayload.h"
+#include "EditorCore/UI/AssetDragDropPayload.h"
 #include "UI/AssetBrowserPanel.h"
 #include "UI/HierarchyPanel.h"
-#include "UI/Inspector/AssetPicker.h"
+#include "EditorCore/UI/AssetPicker.h"
 #include "UI/MenuBar.h"
 
 #include <cmath>

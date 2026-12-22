@@ -1,6 +1,7 @@
 #include "Engine/Audio/AudioManager.h"
 #include "Engine/Core/GUID/GuidGenerator.h"
 #include "Engine/Resource/AssetManager.h"
+#include "Engine/Resource/MetaFile.h"
 #include "Engine/Resource/AssetManagerAssetReferenceContext.h"
 #include "Engine/Resource/AssetReference.h"
 #include <filesystem>
@@ -39,6 +40,7 @@ namespace
 		void Add(const fs::path& relativePath)
 		{
 			std::ofstream(root / relativePath, std::ios::binary).put('\0');
+			SaveMetadata(relativePath);
 		}
 
 		void AddValidWav(const fs::path& relativePath)
@@ -52,6 +54,14 @@ namespace
 			file.write("data", 4); Write32(2);
 			const char silence[2] = { static_cast<char>(128), static_cast<char>(128) };
 			file.write(silence, sizeof(silence));
+			file.close();
+			SaveMetadata(relativePath);
+		}
+
+		void SaveMetadata(const fs::path& relativePath)
+		{
+			Check(MetaFile::Save((root / relativePath).string(), GuidGenerator::Generate()),
+				"Write audio fixture metadata");
 		}
 	};
 

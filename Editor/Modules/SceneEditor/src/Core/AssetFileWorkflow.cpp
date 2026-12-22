@@ -19,12 +19,18 @@ namespace
 
 namespace fs = std::filesystem;
 
+bool IsHlslExtension(const fs::path& extension)
+{
+	return _wcsicmp(extension.c_str(), L".hlsl") == 0;
+}
+
 template<class WriteStagedData>
 bool PublishAssetFile(
 	const fs::path& destination,
 	const Guid& guid,
 	WriteStagedData writeStagedData,
-	std::string& diagnostic)
+	std::string& diagnostic,
+	std::string_view type = {})
 {
 	const fs::path staging = destination.parent_path() / (guid.ToString() + ".asset-tmp");
 	const fs::path stagedData = staging / L"data.asset-tmp";
@@ -55,7 +61,7 @@ bool PublishAssetFile(
 		{
 			// The writer has supplied the diagnostic.
 		}
-		else if (!MetaFile::Save(metadataBase, guid, MetaFile::WriteMode::CreateNew))
+		else if (!MetaFile::Save(metadataBase, guid, MetaFile::WriteMode::CreateNew, type))
 		{
 			diagnostic = "Could not write asset metadata.";
 		}
@@ -114,6 +120,8 @@ bool PublishImportedFile(
 		return false;
 	}
 
+	const std::string_view type = IsHlslExtension(destination.extension()) ? "MaterialShader" : "";
+
 	return PublishAssetFile(destination, guid,
 		[&source](const fs::path& stagedData, std::string& error)
 		{
@@ -124,7 +132,9 @@ bool PublishImportedFile(
 			}
 
 			return true;
-		}, diagnostic);
+		},
+		diagnostic,
+		type);
 }
 
 // Holds pair of asset data and meta file paths for single asset.
@@ -452,6 +462,7 @@ bool AssetFileWorkflow::Import(
 		try
 		{
 			const fs::path filename = source.filename();
+			const fs::path extension = filename.extension();
 
 			if (!source.is_absolute() || !fs::is_regular_file(source))
 			{
@@ -462,8 +473,8 @@ bool AssetFileWorkflow::Import(
 			{
 				error = "The file name is not valid in the destination.";
 			}
-			// Reject files with unsupported extensions based on the AssetManager's supported asset types.
-			else if (AssetManager::DetermineAssetType(filename.extension().string()) == AssetType::Unknown)
+			else if (!IsHlslExtension(extension) &&
+					 AssetManager::DetermineAssetType(extension.string()) == AssetType::Unknown)
 			{
 				error = "Unsupported asset file extension.";
 			}
