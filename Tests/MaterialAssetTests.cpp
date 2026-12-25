@@ -182,6 +182,11 @@ void VerifySimplePbrSpotLighting(
 		"SimplePBR must reflect the red SpotLight and the green directional light.");
 
 	Check(renderer.DestroyMaterial(material.handle));
+	Check(renderer.DestroyMaterialShader(shader.handle));
+	Check(!renderer.DestroyMaterialShader(shader.handle).IsSuccess(),
+		"Destroying the same material shader twice must fail.");
+	Check(!renderer.RegisterMaterial(materialDescription).result.IsSuccess(),
+		"A destroyed material shader cannot be used for new materials.");
 }
 
 template<class MeshComponent>
@@ -449,9 +454,25 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	context.pRenderAssets = &renderAssets;
 	SceneBase scene;
 	scene.Initialize(context);
-	const auto material = catalog.RegisterSceneMaterialAsset(scene, materialId);
+	const auto material = catalog.LoadAsset(materialId);
 	Check(material.result);
-	VerifyRedMaterial(renderer, renderAssets, material.handle);
+	const auto materialAssetHandle = material.GetHandle<MaterialAssetHandle>();
+	const auto* materialContent = materialAssetHandle ? catalog.FindAssetContent(*materialAssetHandle) : nullptr;
+	Check(materialContent != nullptr, "Expected a registered material asset.");
+	const auto materialHandle = materialContent->handle;
+	VerifyRedMaterial(renderer, renderAssets, materialHandle);
+
+	ShaderMaterialDesc runtimeDescription;
+	Check(renderer.GetMaterialDesc(materialHandle, runtimeDescription));
+	const auto runtimeMaterial = catalog.RegisterMaterialAsset(runtimeDescription);
+	Check(runtimeMaterial.result);
+	const auto runtimeHandle = runtimeMaterial.GetHandle<MaterialAssetHandle>();
+	Check(runtimeHandle && catalog.FindAssetContent(*runtimeHandle),
+		"Expected a registered GUID-less material.");
+	Check(!catalog.DestroyMaterialAsset(*materialAssetHandle).IsSuccess(),
+		"A file-backed material must use GUID-based unload.");
+	Check(catalog.DestroyMaterialAsset(*runtimeHandle));
+	Check(!catalog.FindAssetContent(*runtimeHandle), "Runtime material handle must become stale.");
 	VerifySimplePbrSpotLighting(renderer, renderAssets, simplePbr);
 
 	VerifyComponentMaterial<MeshRenderer>(scene, materialId, shaderId);
@@ -459,13 +480,19 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	VerifyQuadComponentExtraction(scene, renderer, renderAssets, textureId);
 
 	loaded.parameters.back().defaultValue = shaderId;
-	Check(SaveMaterialAsset(materialPath, loaded));
-	const auto wrongTexture = catalog.RegisterSceneMaterialAsset(scene, materialId);
-	Check(!wrongTexture.result.IsSuccess() && wrongTexture.handle == MaterialHandle{},
+	const auto wrongTexturePath = directory.path / "WrongTexture.material";
+	Check(SaveMaterialAsset(wrongTexturePath, loaded));
+	Check(MetaFile::Save(wrongTexturePath.string(), GuidGenerator::Generate()),
+		"Write metadata for the material with an invalid texture reference.");
+	Check(catalog.Refresh(&error), error.message);
+	const auto* wrongTextureEntry = catalog.GetAssetEntryByPath("WrongTexture.material");
+	Check(wrongTextureEntry != nullptr, "Expected the invalid material in the catalog.");
+	const auto wrongTexture = catalog.LoadAsset(wrongTextureEntry->guid);
+	Check(!wrongTexture.result.IsSuccess() && !wrongTexture.handle,
 		"Expected rejection of a Texture GUID pointing at a Shader.");
 	Check(wrongTexture.result.message.find(shaderId.ToString()) != std::string::npos,
 		"The diagnostic should identify the invalid reference.");
-	VerifyRedMaterial(renderer, renderAssets, material.handle);
+	VerifyRedMaterial(renderer, renderAssets, materialHandle);
 
 	// A Float4 needs four numbers, and a failing load must leave the last value intact.
 	const auto invalidPath = directory.path / "Invalid.material";

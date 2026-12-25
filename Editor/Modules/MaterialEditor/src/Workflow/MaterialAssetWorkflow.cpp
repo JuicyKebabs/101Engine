@@ -111,29 +111,47 @@ bool SaveTo(HWND owner, fs::path path, MaterialEditState& state)
 }
 
 rendering::Result MaterialAssetToShaderDesc(
-	HWND owner,
 	const MaterialAsset& asset,
 	rendering::ShaderMaterialDesc& output,
 	AssetManager& assetManager)
 {
-	rendering::MaterialShaderHandle shaderHandle = assetManager.GetMaterialShaderHandle(asset.shader);
+	const auto loadedShader = assetManager.LoadAsset(asset.shader);
+	const auto shaderHandle = loadedShader.GetHandle<MaterialShaderAssetHandle>();
+	const auto* shader = shaderHandle ? assetManager.FindAssetContent(*shaderHandle) : nullptr;
 
-	if (shaderHandle == rendering::MaterialShaderHandle{})
+	if (!shader)
 	{
-		ReportError(owner, L"Could not acquire the material shader for the preview.");
-		return;
+		if (!loadedShader.result.IsSuccess())
+		{
+			return loadedShader.result;
+		}
+
+		return {false, "The preview requires a material shader asset."};
 	}
 
 	rendering::ShaderMaterialDesc candidate;
 
-	candidate.shader = shaderHandle;
+	candidate.shader = shader->handle;
 	candidate.renderSettings = asset.renderSettings;
 	candidate.parameters.reserve(asset.parameters.size());
 
 	// Convert parameters.
 	for (const auto& assetParam : asset.parameters)
 	{
+		rendering::MaterialParameter parameter;
+		auto result = ConvertMaterialParameter(assetParam, [&](const Guid& guid)
+		{
+			const auto handle = assetManager.LoadAsset(guid).GetHandle<TextureAssetHandle>();
+			const auto* texture = handle ? assetManager.FindAssetContent(*handle) : nullptr;
+			return texture ? texture->texture : rendering::TextureHandle{};
+		}, parameter);
 
+		if (!result.IsSuccess())
+		{
+			return result;
+		}
+
+		candidate.parameters.push_back(std::move(parameter));
 	}
 
 	output = std::move(candidate);
@@ -146,7 +164,7 @@ bool ApplyMaterialAssetToPreview(
 	rendering::Renderer& renderer,
 	AssetManager& assetManager,
 	MaterialPreviewState& state,
-	MaterialAsset& snapshot)
+	const MaterialAsset& snapshot)
 {
 	if (!state.NeedsAssetUpdate(snapshot))
 	{
@@ -156,7 +174,13 @@ bool ApplyMaterialAssetToPreview(
 	
 
 	rendering::ShaderMaterialDesc desc;
-	MaterialAssetToShaderDesc(owner, snapshot, desc, assetManager);
+	const auto prepared = MaterialAssetToShaderDesc(snapshot, desc, assetManager);
+
+	if (!prepared.IsSuccess())
+	{
+		ReportError(owner, prepared);
+		return false;
+	}
 
 	auto previewHandle = state.GetPreviewMaterialHandle();
 
@@ -212,7 +236,7 @@ void NewMaterial(
 	}
 
 	editingState.StartNewMaterial(std::move(asset));
-	ApplyMaterialAssetToPreview(owner, renderer, assetManager, previewState, asset);
+	ApplyMaterialAssetToPreview(owner, renderer, assetManager, previewState, *editingState.GetEditingAsset());
 }
 
 void OpenMaterial(
@@ -239,7 +263,7 @@ void OpenMaterial(
 	}
 
 	editingState.OpenMaterialAsset(std::move(path), std::move(asset));
-	ApplyMaterialAssetToPreview(owner, renderer, assetManager, previewState, asset);
+	ApplyMaterialAssetToPreview(owner, renderer, assetManager, previewState, *editingState.GetEditingAsset());
 }
 
 bool SaveMaterial(MaterialEditState& editingState)

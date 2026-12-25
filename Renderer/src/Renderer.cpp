@@ -1557,6 +1557,22 @@ Result Renderer::DestroyShader(ShaderHandle handle)
 		});
 }
 
+Result Renderer::DestroyMaterialShader(MaterialShaderHandle handle)
+{
+	return ResourceCall(
+		[&]()
+		{
+			auto result = m_pImpl->CheckPublicCall();
+
+			if (!result.IsSuccess())
+			{
+				return result;
+			}
+
+			return m_pImpl->drawResources->Destroy(handle);
+		});
+}
+
 Result Renderer::DestroyPipeline(PipelineHandle handle)
 {
 	return ResourceCall(

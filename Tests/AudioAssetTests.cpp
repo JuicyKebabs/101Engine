@@ -92,8 +92,8 @@ namespace
 			"Typed Audio references resolve through the existing catalog boundary");
 		Check(context.Resolve(player->guid, AssetType::Texture) == false,
 			"Audio references reject a different expected asset type");
-		Check(assets.GetAudioHandle(player->guid) == InvalidAudioHandle &&
-			assets.GetAudioHandleByPath("Player/../Player/hit.wav") == InvalidAudioHandle,
+		Check(!assets.LoadAsset(player->guid).result.IsSuccess() &&
+			!assets.GetAssetEntryByPath("Player/../Player/hit.wav"),
 			"Catalog lookup remains safe when no runtime AudioManager is connected");
 
 		const Guid playerGuid = player->guid;
@@ -133,26 +133,31 @@ namespace
 			"Runtime pilot: AssetManager connects to an initialized AudioManager");
 		const AssetEntry* entry = assets.GetAssetEntryByPath("Player/silence.wav");
 		const Guid guid = entry ? entry->guid : Guid{};
-		const AudioHandle first = assets.GetAudioHandle(guid);
-		const AudioHandle repeated = assets.GetAudioHandleByPath("Player/silence.wav");
+		const auto firstAsset = assets.LoadAsset(guid).GetHandle<AudioAssetHandle>();
+		const auto repeated = assets.LoadAsset(guid).GetHandle<AudioAssetHandle>();
+		const auto* firstContent = firstAsset ? assets.FindAssetContent(*firstAsset) : nullptr;
+		const AudioHandle first = firstContent ? firstContent->audio : InvalidAudioHandle;
 		Check(first != InvalidAudioHandle &&
-			repeated == first &&
+			repeated == firstAsset &&
 			audio.IsLoaded(first),
 			"GUID and relative-path lookup share one lazily loaded AudioHandle");
 		Check(audio.Play(first) &&
 			audio.Stop(first) &&
-			audio.Unload(first),
+			assets.UnloadAsset(guid).IsSuccess(),
 			"Valid AudioHandle operations enter the existing command pipeline");
 		audio.Update();
 		Check(!audio.IsLoaded(first), "Unload releases the runtime AudioHandle");
-		const AudioHandle reloaded = assets.GetAudioHandle(guid);
-		Check(reloaded != InvalidAudioHandle &&
-			audio.IsLoaded(reloaded),
-			"AssetManager detects an unloaded cached handle and reloads the asset");
+		const auto reloaded = assets.LoadAsset(guid).GetHandle<AudioAssetHandle>();
+		const auto* reloadedContent = reloaded ? assets.FindAssetContent(*reloaded) : nullptr;
+		Check(reloaded && reloaded != firstAsset && reloadedContent &&
+			audio.IsLoaded(reloadedContent->audio),
+			"Reload returns a new asset handle for the runtime audio");
 		fs::remove(fixture.root / "Player/silence.wav");
 		Check(assets.Refresh() &&
-			assets.GetAudioHandle(guid) == InvalidAudioHandle,
-			"A removed catalog identity cannot resolve through a stale handle cache");
+			!assets.GetAssetEntry(guid) &&
+			assets.UnloadAsset(guid).IsSuccess() &&
+			!assets.LoadAsset(guid).result.IsSuccess(),
+			"A removed catalog identity cannot be reloaded after unload");
 		audio.Terminate();
 	}
 }

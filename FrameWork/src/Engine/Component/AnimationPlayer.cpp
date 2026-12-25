@@ -15,6 +15,24 @@
 
 namespace
 {
+const AnimationClip* FindClip(const AssetManager& assets, AnimationClipAssetHandle handle)
+{
+	const auto* content = assets.FindAssetContent(handle);
+	return content ? content->clip.get() : nullptr;
+}
+
+std::optional<SkinnedModelView> FindModelView(AssetManager& assets, const Guid& guid)
+{
+	const auto handle = assets.FindLoadedAsset<ModelAssetHandle>(guid);
+	const auto* model = handle ? assets.FindAssetContent(*handle) : nullptr;
+
+	if (!model)
+	{
+		return std::nullopt;
+	}
+
+	return SkinnedModelView{model->placements, model->nodes, model->meshSkins, model->revision};
+}
 
 bool IsValidAlias(std::string_view alias)
 {
@@ -147,7 +165,7 @@ bool AnimationPlayer::ResolveClipSlots(std::vector<AnimationClipSlot>& slots, As
 	{
 		if (slot.clipAssetId.IsValid())
 		{
-			(void)assets.LoadAnimationClip(slot.clipAssetId);
+			(void)assets.LoadAsset(slot.clipAssetId);
 		}
 	}
 
@@ -177,7 +195,7 @@ bool AnimationPlayer::AddClip(std::string alias, const Guid& clipGuid)
 	}
 
 	// Get handle for the animation clip.
-	const auto handle = context->pAssetManager->LoadAnimationClip(clipGuid);
+	const auto handle = context->pAssetManager->LoadAsset(clipGuid).GetHandle<AnimationClipAssetHandle>();
 
 	if (!handle)
 	{
@@ -228,9 +246,9 @@ bool AnimationPlayer::SwitchClip(std::string_view alias, float blendSeconds)
 
 	// Get the  animation clip and the skinned model view for the target renderer.
 	AssetManager& assetManager = *context->pAssetManager;
-	const auto handle = assetManager.LoadAnimationClip(found->clipAssetId);
-	const AnimationClip* clip = handle ? assetManager.FindAnimationClip(*handle) : nullptr;
-	const auto model = assetManager.FindLoadedSkinnedModel(target->GetAssetId());
+	const auto handle = assetManager.LoadAsset(found->clipAssetId).GetHandle<AnimationClipAssetHandle>();
+	const AnimationClip* clip = handle ? FindClip(assetManager, *handle) : nullptr;
+	const auto model = FindModelView(assetManager, target->GetAssetId());
 	
 	Playback candidate;
 
@@ -395,9 +413,9 @@ void AnimationPlayer::ProcessAnimation(float deltaTime)
 
 	// Get the current playback state and the associated animation clip and model.
 	auto& playback = *m_playback;
-	const auto& assets = *context->pAssetManager;
-	const AnimationClip* clip = assets.FindAnimationClip(playback.current.clipHandle);
-	const auto model = assets.FindLoadedSkinnedModel(target->GetAssetId());
+	auto& assets = *context->pAssetManager;
+	const AnimationClip* clip = FindClip(assets, playback.current.clipHandle);
+	const auto model = FindModelView(assets, target->GetAssetId());
 
 	if (!clip || !model)
 	{
@@ -476,7 +494,7 @@ void AnimationPlayer::ProcessAnimation(float deltaTime)
 			if (transition->outgoing)
 			{
 				auto& outgoing = *transition->outgoing;
-				const auto* sourceClip = assets.FindAnimationClip(outgoing.clipHandle);
+				const auto* sourceClip = FindClip(assets, outgoing.clipHandle);
 
 				if (sourceClip)
 				{

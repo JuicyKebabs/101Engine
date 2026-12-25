@@ -2,8 +2,13 @@
 #include "AudioHandle.h"
 #include <xaudio2.h>
 #include <memory>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
+
+using AudioHandle = uint32_t;
+static constexpr AudioHandle InvalidAudioHandle = std::numeric_limits<AudioHandle>::max();
 
 class AudioManager
 {

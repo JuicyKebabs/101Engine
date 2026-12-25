@@ -302,7 +302,15 @@ bool UpdatePreviewMaterialShader(
 	}
 
 	// Update the shader handle in the material description with the new shader asset ID.
-	auto shaderHandle = assetManager.GetMaterialShaderHandle(shaderAssetId);
+	const auto shaderHandle = assetManager.LoadAsset(shaderAssetId).GetHandle<MaterialShaderAssetHandle>();
+	const auto* shader = shaderHandle ? assetManager.FindAssetContent(*shaderHandle) : nullptr;
+
+	if (!shader)
+	{
+		return false;
+	}
+
+	desc.shader = shader->handle;
 	result = renderer.UpdateMaterial(*materialHandle, desc);
 
 	if (!result.IsSuccess())

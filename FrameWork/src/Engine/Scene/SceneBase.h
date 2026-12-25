@@ -241,7 +241,6 @@ private:
 
 	// SceneManager can defer the logical release until the old Scene instance
 	// is completely gone. Ordinary Editor/candidate destruction releases here.
-	bool m_deferAssetRelease = false;
 	bool m_unpublishedCandidate = false;
 	std::vector<Actor*> m_unpublishedCommitActors;
 

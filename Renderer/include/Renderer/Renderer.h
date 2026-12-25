@@ -85,6 +85,7 @@ public:
 	RENDERER_API Result DestroyGeometry(GeometryHandle handle);
 	RENDERER_API Result DestroyTexture(TextureHandle handle);
 	RENDERER_API Result DestroyShader(ShaderHandle handle);
+	RENDERER_API Result DestroyMaterialShader(MaterialShaderHandle handle);
 	RENDERER_API Result DestroyPipeline(PipelineHandle handle);
 	RENDERER_API Result DestroyMaterial(MaterialHandle handle);
 

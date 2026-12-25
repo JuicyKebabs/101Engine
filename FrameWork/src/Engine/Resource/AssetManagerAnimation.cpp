@@ -1,47 +1,17 @@
 #include "AssetManager.h"
-
 #include "Engine/Core/Debug/Debug.h"
 
 #include <cmath>
 #include <exception>
 #include <fstream>
-#include <limits>
 #include <utility>
 
-std::optional<AnimationClipHandle> AssetManager::LoadAnimationClip(const Guid& guid)
+AssetLoadResult AssetManager::LoadAnimationClipAsset(const Guid& guid)
 {
-	const AssetEntry* entry = GetAssetEntry(guid);
-
-	if (!entry || entry->type != AssetType::AnimationClip)
-	{
-		return std::nullopt;
-	}
-
-	// Searching for the cached handle.
-	const auto cachedHandle = m_loadedAnimationClips.find(guid);
-
-	if (cachedHandle != m_loadedAnimationClips.end())
-	{
-		const AnimationClipHandle handle = cachedHandle->second;
-
-		if (FindAnimationClip(handle) &&
-			m_animationClipCache[handle.index].guid == guid)
-		{
-			return handle;
-		}
-
-		// Invalid handle, generation mismatch, or GUID mismatch.
-		// Remove the invalid entry from the cache and load the animation clip again.
-		m_loadedAnimationClips.erase(cachedHandle);
-	}
-	
-
-	if (m_animationClipCache.size() >= std::numeric_limits<std::uint32_t>::max())
-	{
-		DBG("LoadAnimationClip :  Cache is full. Cannot load more animation clips.");
-		return std::nullopt;
-	}
-
+	const auto* entry = GetAssetEntry(guid);
+	rendering::Result failure;
+	failure.succeeded = false;
+	failure.message = "Failed to load animation clip: " + entry->relativePath;
 	try
 	{
 		// Load asset file and deserialize the animation clip.
@@ -64,7 +34,7 @@ std::optional<AnimationClipHandle> AssetManager::LoadAnimationClip(const Guid& g
 				if (!std::isfinite(length) || length == 0.0)
 				{
 					DBG("LoadAnimationClip :  Animation clip has an invalid rotation key: %s", entry->relativePath.c_str());
-					return std::nullopt;
+					return {std::move(failure), std::nullopt};
 				}
 
 				q.x = static_cast<float>(x / length);
@@ -74,43 +44,15 @@ std::optional<AnimationClipHandle> AssetManager::LoadAnimationClip(const Guid& g
 			}
 		}
 
-		// Add the loaded animation clip to the cache.
-		CachedAnimationClip cachedClip;
-		cachedClip.guid = guid;
-		cachedClip.clip = std::make_unique<AnimationClip>(std::move(clip));
-		cachedClip.generation = 0;
-
-		m_animationClipCache.push_back(std::move(cachedClip));
-		
-		// Create a handle for the loaded animation clip and store it.
-		AnimationClipHandle handle;
-		handle.index = static_cast<std::uint32_t>(m_animationClipCache.size() - 1);
-		handle.generation = cachedClip.generation;
-		m_loadedAnimationClips[guid] = handle;
-
-		return handle;
+		AnimationContent content;
+		content.guid = guid;
+		content.clip = std::make_unique<AnimationClip>(std::move(clip));
+		return m_animationClips.Register(std::move(content));
 	}
 	catch (const std::exception& error)
 	{
-		DBG("LoadAnimationClip :  Exception occurred while loading animation clip: %s", error.what());
-		return std::nullopt;
+		failure.message += ": ";
+		failure.message += error.what();
+		return {std::move(failure), std::nullopt};
 	}
-}
-
-const AnimationClip* AssetManager::FindAnimationClip(AnimationClipHandle handle) const
-{
-	if (handle.index == AnimationClipHandle::InvalidIndex ||
-		handle.index >= m_animationClipCache.size())
-	{
-		return nullptr;
-	}
-
-	const auto& slot = m_animationClipCache[handle.index];
-
-	if (slot.generation != handle.generation)
-	{
-		return nullptr;
-	}
-
-	return slot.clip.get();
 }

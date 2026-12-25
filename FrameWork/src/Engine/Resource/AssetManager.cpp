@@ -30,6 +30,28 @@ bool FailCatalog(
 	return false;
 }
 
+AssetLoadResult AssetLoadFailure(std::string message)
+{
+	rendering::Result result;
+	result.succeeded = false;
+	result.message = std::move(message);
+	return { std::move(result), std::nullopt };
+}
+
+// RAII guard to ensure that an asset is removed
+// from the loading set when it goes out of scope.
+struct LoadingAssetGuard
+{
+	std::unordered_set<Guid>& loadingAssets;
+	Guid guid;
+
+	~LoadingAssetGuard()
+	{
+		loadingAssets.erase(guid);
+	}
+};
+
+
 }
 
 bool AssetManager::Initialize(
@@ -53,15 +75,6 @@ bool AssetManager::Initialize(
 	AudioManager* pAudioManager,
 	AssetCatalogError* outError)
 {
-	if (!m_sceneUsage.empty())
-	{
-		return FailCatalog(
-			outError,
-			AssetCatalogErrorCode::IoError,
-			projectDir,
-			"Cannot reinitialize AssetManager while Scene resource ownership is live.");
-	}
-
 	// Scan the asset directory and build the catalog of assets.
 	if (!ScanAssetDirectory(projectDir, "", outError))
 	{
@@ -71,20 +84,183 @@ bool AssetManager::Initialize(
 	m_renderer = renderer;
 	m_renderAssets = renderAssets;
 	m_pAudioManager = pAudioManager;
-	m_loadedModels.clear();
 	m_dependencyTextures.clear();
-	m_sceneUsage.clear();
-	m_loadedTextures.clear();
-	m_loadedAudio.clear();
-	m_loadedAnimationClips.clear();
-	m_loadedMaterialShaders.clear();
-
-	for (auto& cached : m_animationClipCache)
-	{
-		cached.clip.reset();
-	}
 
 	return true;
+}
+
+AssetLoadResult AssetManager::LoadAsset(const Guid& guid)
+{
+	const auto [position, inserted] = m_explicitAssets.insert(guid);
+
+	try
+	{
+		auto loaded = EnsureAssetLoaded(guid);
+
+		if (!loaded.result.IsSuccess() && inserted)
+		{
+			m_explicitAssets.erase(guid);
+		}
+
+		return loaded;
+	}
+	catch (...)
+	{
+		if (inserted)
+		{
+			m_explicitAssets.erase(guid);
+		}
+
+		throw;
+	}
+}
+
+AssetLoadResult AssetManager::EnsureAssetLoaded(const Guid& guid)
+{
+	// Return the loaded cache if the asset is already loaded.
+	const auto found = m_loadedAssets.find(guid);
+
+	if (found != m_loadedAssets.end())
+	{
+		return { rendering::Result{}, found->second };
+	}
+
+	const AssetEntry* entry = GetAssetEntry(guid);
+
+	if (!entry)
+	{
+		return AssetLoadFailure("Asset GUID is not registered: " + guid.ToString());
+	}
+
+	if (!m_loadingAssets.insert(guid).second)
+	{
+		return AssetLoadFailure("Circular asset dependency: " + guid.ToString());
+	}
+
+	// Apply RAII guard to the m_loadingAssets.
+	const LoadingAssetGuard loadingGuard{ m_loadingAssets, guid };
+
+	const auto load = [&]() -> AssetLoadResult
+		{
+			switch (entry->type)
+			{
+			case AssetType::Mesh:
+				return LoadModelAsset(guid);
+			case AssetType::Texture:
+				return LoadTextureAsset(guid);
+			case AssetType::Material:
+				return LoadMaterialAsset(guid);
+			case AssetType::MaterialShader:
+				return LoadMaterialShaderAsset(guid);
+			case AssetType::Audio:
+				return LoadAudioAsset(guid);
+			case AssetType::AnimationClip:
+				return LoadAnimationClipAsset(guid);
+			default:
+				return AssetLoadFailure("Asset type does not support LoadAsset: " + entry->relativePath);
+			}
+		};
+
+	auto loaded = load();
+
+	// Load failed.
+	if (!loaded.result.IsSuccess())
+	{
+		return { std::move(loaded.result), std::nullopt };
+	}
+
+	// Loaded handle is nullopt.
+	if (!loaded.handle)
+	{
+		return AssetLoadFailure("Asset loader succeeded without a handle: " + entry->relativePath);
+	}
+
+	m_loadedAssets.emplace(guid, *loaded.handle);
+	return loaded;
+}
+
+rendering::Result AssetManager::LoadDependencies(const Guid& parent, std::vector<Guid> dependencies)
+{
+	// Record every direct dependency before attempting the first load.
+	m_assetDependencies.insert_or_assign(parent, dependencies);
+
+	for (const Guid& dependency : dependencies)
+	{
+		// Ensure that the dependency is loaded.
+		auto loaded = EnsureAssetLoaded(dependency);
+
+		if (!loaded.result.IsSuccess())
+		{
+			loaded.result.message =
+				"Asset " + parent.ToString() +
+				" requires " + dependency.ToString() +
+				": " + loaded.result.message;
+
+			return std::move(loaded.result);
+		}
+	}
+
+	return {};
+}
+
+AssetManager::~AssetManager() = default;
+
+std::optional<AssetHandle> AssetManager::FindLoadedAsset(const Guid& guid)
+{
+	const auto found = m_loadedAssets.find(guid);
+	return found == m_loadedAssets.end() ? std::nullopt : std::optional{found->second};
+}
+
+bool AssetManager::IsLoaded(const Guid& guid)
+{
+	return m_loadedAssets.contains(guid);
+}
+
+const ModelContent* AssetManager::FindAssetContent(ModelAssetHandle handle) const
+{
+	return m_models.Find(handle);
+}
+
+const TextureContent* AssetManager::FindAssetContent(TextureAssetHandle handle) const
+{
+	return m_textures.Find(handle);
+}
+
+const MaterialContent* AssetManager::FindAssetContent(MaterialAssetHandle handle) const
+{
+	return m_materials.Find(handle);
+}
+
+const MaterialShaderContent* AssetManager::FindAssetContent(MaterialShaderAssetHandle handle) const
+{
+	return m_materialShaders.Find(handle);
+}
+
+const AudioContent* AssetManager::FindAssetContent(AudioAssetHandle handle) const
+{
+	return m_audio.Find(handle);
+}
+
+const AnimationContent* AssetManager::FindAssetContent(AnimationClipAssetHandle handle) const
+{
+	return m_animationClips.Find(handle);
+}
+
+AssetLoadResult AssetManager::RegisterTextureAsset(const rendering::TextureDesc& desc)
+{
+	if (!m_renderer)
+	{
+		return AssetLoadFailure("Renderer is unavailable.");
+	}
+
+	auto loaded = m_renderer->RegisterTexture(desc);
+	
+	if (!loaded.result.IsSuccess())
+	{
+		return { std::move(loaded.result), std::nullopt };
+	}
+	
+	return m_textures.Register(TextureContent{ loaded.handle });
 }
 
 bool AssetManager::Refresh(AssetCatalogError* outError)
@@ -499,75 +675,6 @@ std::vector<AssetEntry> AssetManager::GetAssetEntries(AssetType type) const
 
 	return entries;
 }	
-
-AudioHandle AssetManager::GetAudioHandle(const Guid& guid)
-{
-	const AssetEntry* entry = GetAssetEntry(guid);
-
-	if (!entry || entry->type != AssetType::Audio || !m_pAudioManager)
-	{
-		DBG("AssetManager: GetAudioHandle - unknown, non-audio, or unavailable runtime audio asset.");
-		return InvalidAudioHandle;
-	}
-
-	auto cached = m_loadedAudio.find(guid);
-
-	if (cached != m_loadedAudio.end())
-	{
-		if (m_pAudioManager && m_pAudioManager->IsLoaded(cached->second))
-		{
-			return cached->second;
-		}
-
-		m_loadedAudio.erase(cached);
-	}
-
-	const AudioHandle handle = m_pAudioManager->Load(GetAssetPath(guid));
-
-	if (handle != InvalidAudioHandle)
-	{
-		m_loadedAudio.emplace(guid, handle);
-	}
-
-	return handle;
-}
-
-AudioHandle AssetManager::GetAudioHandleByPath(const std::string& relativePath)
-{
-	const AssetEntry* entry = GetAssetEntryByPath(fs::path(relativePath).lexically_normal().generic_string());
-	return entry ? GetAudioHandle(entry->guid) : InvalidAudioHandle;
-}
-
-rendering::MaterialShaderHandle AssetManager::GetMaterialShaderHandle(const Guid& guid)
-{
-	const AssetEntry* entry = GetAssetEntry(guid);
-
-	if (!entry || entry->type != AssetType::MaterialShader)
-	{
-		DBG("AssetManager: Invalid material shader GUID.");
-		return {};
-	}
-
-	if (!m_renderer ||
-		!m_renderAssets ||
-		m_renderAssets->MeshShaders().materialIncludes.empty())
-	{
-		DBG("AssetManager: Renderer or MeshShaders unavailable.");
-		return {};
-	}
-
-	const auto registration = AcquireMaterialShader(*entry);
-
-	if (!registration.result.IsSuccess())
-	{
-		DBG("MaterialShader acquisition: %s",
-			registration.result.message.c_str());
-
-		return {};
-	}
-
-	return registration.handle;
-}
 
 AssetType AssetManager::IdentifyShaderAsset(
 	const std::string& extension,

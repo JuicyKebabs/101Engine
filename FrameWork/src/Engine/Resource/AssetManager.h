@@ -3,10 +3,10 @@
 #include "Engine/Core/GUID/Guid.h"
 #include "Engine/Resource/AssetType.h"
 #include "Engine/Resource/AssetChange.h"
-#include "Engine/Resource/SceneAssetUsage.h"
 #include "RendererAssets/AssetFiles.h"
 #include "Engine/Core/Math/Math.h"
-#include "Engine/Audio/AudioHandle.h"
+#include "Engine/Resource/AssetHandle.h"
+#include "Engine/Resource/AssetContent.h"
 #include "Engine/Resource/AnimationClip.h"
 
 #include <memory>
@@ -16,6 +16,15 @@
 #include <string>
 #include <vector>
 #include <filesystem>
+#include <deque>
+#include <utility>
+#include <unordered_set>
+#include <list>
+
+class RenderAssetResources;
+class SceneBase;
+namespace rendering { class Renderer; }
+class AudioManager;
 
 //------------------------------------------------------------------------------------
 // AssetManager class
@@ -25,17 +34,122 @@
 // Provide functions to load asset when it gets requested.
 //------------------------------------------------------------------------------------
 
-// Forward declarations
-class RenderAssetResources;
-class SceneBase;
-namespace rendering { class Renderer; }
-class AudioManager;
-
+// Information about an asset file.
 struct AssetEntry
 {
 	Guid guid;								// Unique identifier for the asset
 	std::string relativePath;				// Relative path to the asset file
 	AssetType type = AssetType::Unknown;	// Type of the asset
+};
+
+
+// Unified expression of an loaded asset identity and its dependencies.
+struct LoadedAssetRecord
+{
+	AssetHandle handle;
+	std::vector<Guid> dependencies;	// List of asset GUIDs that this asset depends on.
+};
+
+// Returns the handle with the result.
+struct AssetLoadResult
+{
+	rendering::Result result;
+	std::optional<AssetHandle> handle;
+
+	template<class Handle>
+	std::optional<Handle> GetHandle() const
+	{
+		if (result.IsSuccess() && handle)
+		{
+			if (const auto* typed = std::get_if<Handle>(&*handle))
+			{
+				return *typed;
+			}
+		}
+
+		return std::nullopt;
+	}
+};
+
+// Unified expression of an asset registry.
+template<class Handle, class Content>
+class AssetRegistry
+{
+public:
+	AssetLoadResult Register(Content content)
+	{
+		for (std::uint32_t index = 0; index < m_slots.size(); ++index)
+		{
+			auto& slot = m_slots[index];
+
+			if (!slot.content && slot.generation != Handle::InvalidIndex)
+			{
+				slot.content.emplace(std::move(content));
+				return {{}, AssetHandle{Handle{index, slot.generation}}};
+			}
+		}
+
+		if (m_slots.size() >= Handle::InvalidIndex)
+		{
+			return {Failure("Asset registry is full."), std::nullopt};
+		}
+
+		const auto index = static_cast<std::uint32_t>(m_slots.size());
+		m_slots.push_back({std::move(content), 0});
+
+		return {{}, AssetHandle{Handle{index, 0}}};
+	}
+
+	const Content* Find(Handle handle) const
+	{
+		if (handle.slotIndex >= m_slots.size())
+		{
+			return nullptr;
+		}
+
+		const auto& slot = m_slots[handle.slotIndex];
+
+		return
+			slot.content &&
+			slot.generation == handle.generation ?
+			&*slot.content : nullptr;
+	}
+
+	Content* FindMutable(Handle handle)
+	{
+		return const_cast<Content*>(std::as_const(*this).Find(handle));
+	}
+
+	rendering::Result Destroy(Handle handle)
+	{
+		if (!Find(handle))
+		{
+			return Failure("Invalid asset handle.");
+		}
+
+		auto& slot = m_slots[handle.slotIndex];
+		slot.content.reset();
+		++slot.generation;
+
+		return {};
+	}
+
+private:
+	static rendering::Result Failure(const char* message)
+	{
+		rendering::Result result;
+		result.succeeded = false;
+		result.message = message;
+		return result;
+	}
+
+	struct Slot
+	{
+		std::optional<Content> content;
+		std::uint32_t generation;
+	};
+
+	std::deque<Slot> m_slots;
 };
 
 enum class AssetCatalogErrorCode { None, IoError, InvalidMetadata, DuplicateGuid, InvalidPath };
@@ -47,58 +161,11 @@ struct AssetCatalogError
 	std::string message;
 };
 
-// One entry per model placement; repeated nodes may share GeometryHandle.
-// Bounds/Revision snapshots belong to MeshRenderer, never this catalog cache.
-struct GeometryInfo
-{
-	rendering::GeometryHandle geometry;				// Handle to the geometry resource in renderer.
-	rendering::TextureHandle texture;				// Handle to the texture resource in renderer.
-	Matrix4x4 localToModel = Matrix4x4::Identity();	// Local transform from the node to the model space.
-	std::optional<std::size_t> meshIndex;			// Index of the mesh in the model's mesh array, if applicable.
-};
-
-struct SkinnedModelView
-{
-	std::span<const GeometryInfo> placements;					// View of the geometry placements for the model.
-	std::span<const rendering::assets::ModelNode> nodes;		// View of the model's node hierarchy.
-	std::span<const rendering::assets::MeshSkinData> meshSkins;	// View of the skinning data for each mesh in the model.
-	std::uint64_t revision = 0;									// Incremented when cached geometry is released and re-registered.
-};
-
-struct ModelAnimationMetadata
-{
-	std::string name;											// Name of the animation clip.
-	std::vector<rendering::assets::AnimationChannel> channels;	// Animation channels for the clip.
-	double duration = 0;										// Duration of the animation clip in seconds.
-	double ticksPerSecond = 30;									// Ticks per second for the animation clip.
-};
-
-// CachedModel contains the datas which constract the model and the revision number.
-// A model is consisted of geometries which shape the model,
-// and the datas which describe the model's node hierarchy and skinning data.
-// This also has the information about texture dependencies of the model,
-// which is used to track the texture assets described in the source model file.
-struct CachedModel
-{
-	std::vector<GeometryInfo> placements;
-	std::vector<rendering::GeometryHandle> registeredGeometries;
-	std::vector<rendering::assets::ModelNode> nodes;
-	std::vector<rendering::assets::MeshSkinData> meshSkins;
-	std::vector<ModelAnimationMetadata> animation;
-	std::vector<std::string> textureDependencies;
-	std::vector<Guid> textureAssetDependencies;
-	std::uint64_t revision = 0;
-};
-
-struct CachedMaterial
-{
-	rendering::MaterialHandle handle;
-	Guid shader;
-	std::vector<Guid> textures;
-};
-
 class AssetManager
 {
+	// Allow the transition test to simulate a stale registry slot during teardown.
+	friend struct SceneManagerAssetTestAccess;
+
 public:
 	AssetManager() = default;
 	~AssetManager();
@@ -110,6 +177,7 @@ public:
 		RenderAssetResources* renderAssets,
 		AssetCatalogError* outError = nullptr
 	);
+
 	bool Initialize(
 		const std::string& projectDir,
 		rendering::Renderer* renderer,
@@ -119,28 +187,55 @@ public:
 	);
 
 	// Load and unload assets by GUID.
-	rendering::Result LoadAsset(const Guid& guid);
+	AssetLoadResult LoadAsset(const Guid& guid);
 	rendering::Result UnloadAsset(const Guid& guid);
-
-	// Uniform interface for accessing loaded assets of different types.
-	using LoadedAsset = std::variant<
-		std::reference_wrapper<const CachedModel>,
-		rendering::TextureHandle,
-		rendering::MaterialShaderHandle,
-		rendering::MaterialHandle,
-		AudioHandle,
-		AnimationClipHandle>;
-
-	// Find a identifier to the loaded asset.
-	// Returns std::nullopt if the asset is not loaded.
-	std::optional<LoadedAsset> FindLoadedAsset(const Guid& guid) const;
-
-	// Transactional catalog refresh. Failure preserves catalog and pending events.
-	bool Refresh(AssetCatalogError* outError = nullptr);
 
 	// Replace the currently loaded assets with the desired assets.
 	// Keep the assets that are loaded and desired, and unload the assets that are loaded but not desired.
 	rendering::Result ReplaceLoadedAsset(std::span<const Guid> desiredAssets);
+
+	// Variant handle type finder.
+	std::optional<AssetHandle> FindLoadedAsset(const Guid& assetId);
+
+	// Concrete handle type finder.
+	template<class Handle>
+	std::optional<Handle> FindLoadedAsset(const Guid& assetId)
+	{
+		const auto asset = FindLoadedAsset(assetId);
+
+		if (!asset)
+		{
+			return std::nullopt;
+		}
+
+		if (const auto* handle = std::get_if<Handle>(&*asset))
+		{
+			return *handle;
+		}
+
+		return std::nullopt;
+	}
+
+	bool IsLoaded(const Guid& assetId);
+
+	// Overloads of finder for a loaded asset content by concrete handle type.
+	const ModelContent* FindAssetContent(ModelAssetHandle handle) const;
+	const TextureContent* FindAssetContent(TextureAssetHandle handle) const;
+	const MaterialContent* FindAssetContent(MaterialAssetHandle handle) const;
+	const MaterialShaderContent* FindAssetContent(MaterialShaderAssetHandle handle) const;
+	const AudioContent* FindAssetContent(AudioAssetHandle handle) const;
+	const AnimationContent* FindAssetContent(AnimationClipAssetHandle handle) const;
+
+	// Direct registration of an asset content without loading from disk.
+	AssetLoadResult RegisterTextureAsset(const rendering::TextureDesc& desc);
+	AssetLoadResult RegisterMaterialAsset(const rendering::MaterialDesc& desc);
+	AssetLoadResult RegisterMaterialAsset(const rendering::ShaderMaterialDesc& desc);
+
+	// Releases a material created by RegisterMaterialAsset. File assets use UnloadAsset.
+	rendering::Result DestroyMaterialAsset(MaterialAssetHandle handle);
+
+	// Transactional catalog refresh. Failure preserves catalog and pending events.
+	bool Refresh(AssetCatalogError* outError = nullptr);
 
 	bool NotifyAssetChanged(const std::string& relativePath, AssetCatalogError* outError = nullptr);
 
@@ -158,34 +253,28 @@ public:
 	std::vector<AssetEntry> GetAssetEntries(AssetType type) const;
 	std::string GetAssetPath(const Guid& guid) const;
 	const std::string& GetAssetRoot() const { return m_assetRoot; }
-	const std::vector<GeometryInfo>& GetGeometryInfos(SceneBase& scene, const Guid& guid);
-	SkinnedModelView GetSkinnedModel(SceneBase& scene, const Guid& guid);
-	rendering::TextureHandle GetTextureHandle(SceneBase& scene, const Guid& guid);
-	AudioHandle GetAudioHandle(const Guid& guid);
-	AudioHandle GetAudioHandleByPath(const std::string& relativePath);
-	rendering::MaterialShaderHandle GetMaterialShaderHandle(const Guid& guid);
-
-	std::optional<SkinnedModelView> FindLoadedSkinnedModel(const Guid& guid) const;
-	std::optional<AnimationClipHandle> LoadAnimationClip(const Guid& guid);
-	const AnimationClip* FindAnimationClip(AnimationClipHandle handle) const;
-
-	rendering::MaterialHandle RegisterSceneMaterial(SceneBase& scene, const rendering::MaterialDesc& description);
-	rendering::MaterialHandle RegisterSceneMaterial(SceneBase& scene, const rendering::ShaderMaterialDesc& description);
-	rendering::ResourceRegistrationResult<rendering::MaterialHandle> RegisterSceneMaterialAsset(SceneBase& scene, const Guid& guid);
-	
-	void ReleaseScene(const SceneBase* scene) noexcept;
-	std::unique_ptr<PreparedSceneAssetTransfer> PrepareSceneTransfer(const SceneBase& source, const SceneBase& destination);
-	void CommitSceneTransfer(PreparedSceneAssetTransfer& transfer) noexcept;
 
 private:
-	// Catalog of all assets in the asset root directory, indexed by GUID and relative path.
-	std::unordered_map<Guid, AssetEntry> m_catalog;		// GUID -> Entry (Subscribe without loading)
-	std::unordered_map<std::string, Guid> m_pathToId;	// Path -> GUID (Reverse lookup)
+	std::unordered_map<Guid, AssetEntry> m_catalog;						// GUID -> Entry (Subscribe without loading)
+	std::unordered_map<std::string, Guid> m_pathToId;					// Path -> GUID (Reverse lookup)
+	std::unordered_map<Guid, AssetHandle> m_loadedAssets;				// GUID -> Handle (Loaded assets)
+	std::unordered_map<Guid, std::vector<Guid>> m_assetDependencies;	// GUID -> Dependencies (Loaded assets)
 
 	std::string m_assetRoot;	// Root directory for assets
 
-	std::vector<Guid> m_loadedAssets;	// List of currently loaded assets.
+	//---------------------------------------------------------------------
+	// Loaded asset registries.
+	//---------------------------------------------------------------------
+	AssetRegistry<ModelAssetHandle, ModelContent> m_models;
+	AssetRegistry<TextureAssetHandle, TextureContent> m_textures;
+	AssetRegistry<MaterialAssetHandle, MaterialContent> m_materials;
+	AssetRegistry<MaterialShaderAssetHandle, MaterialShaderContent> m_materialShaders;
+	AssetRegistry<AudioAssetHandle, AudioContent> m_audio;
+	AssetRegistry<AnimationClipAssetHandle, AnimationContent> m_animationClips;
 
+	//---------------------------------------------------------------------
+	// File state tracking for change detection.
+	//---------------------------------------------------------------------
 	struct FileState
 	{
 		std::filesystem::file_time_type writeTime;
@@ -198,61 +287,65 @@ private:
 	std::unordered_map<Guid, FileState> m_fileStates;
 	std::vector<AssetChange> m_pendingChanges;
 
-	//------------------------------------------------------------------------------------------------
-	// Model cache (actual data is managed by Renderer)
-	//------------------------------------------------------------------------------------------------
-	std::unordered_map<Guid, CachedModel> m_loadedModels;
+	//---------------------------------------------------------------------
+	// Asset loading state tracking.
+	//---------------------------------------------------------------------
+	std::unordered_set<Guid> m_explicitAssets;	// Track assets explicitly requested to remain loaded during ReplaceLoadedAsset.
+	std::unordered_set<Guid> m_loadingAssets;	// Track assets currently being loaded to prevent recursive loading.
+
+	//---------------------------------------------------------------------
+	// Asset dependency tracking for uncatalogued textures.
+	//---------------------------------------------------------------------
+	std::unordered_map<std::string, TextureAssetHandle> m_dependencyTextures;
+	std::unordered_map<Guid, std::vector<std::string>> m_assetPathDependencies;
 	std::uint64_t m_nextModelRevision = 1;
 
-	//------------------------------------------------------------------------------------------------
-	// Texture cache (actual data is managed by Renderer)
-	//------------------------------------------------------------------------------------------------
-	std::unordered_map<Guid, rendering::TextureHandle> m_loadedTextures;
-	std::unordered_map<std::string, rendering::TextureHandle> m_dependencyTextures;
-
-	//------------------------------------------------------------------------------------------------
-	// Material cache (actual data is managed by Renderer)
-	//------------------------------------------------------------------------------------------------
-	std::unordered_map<Guid, rendering::MaterialHandle> m_loadedMaterials;
-	std::unordered_map<Guid, CachedMaterial> m_loadedMaterials;
-	std::unordered_map<Guid, rendering::MaterialShaderHandle> m_loadedMaterialShaders;
-
-	//------------------------------------------------------------------------------------------------
-	// Audio cache. (actual data is managed by AudioManager)
-	//------------------------------------------------------------------------------------------------
-	std::unordered_map<Guid, AudioHandle> m_loadedAudio;
-
-	//------------------------------------------------------------------------------------------------
-	// Animation clip cache.
-	// Assetmanager stores the loaded animation clips and provides handles to access them.
-	//------------------------------------------------------------------------------------------------
-	struct CachedAnimationClip
-	{
-		Guid guid;
-		std::unique_ptr<AnimationClip> clip;
-		std::uint32_t generation = 0;
-	};
-	std::vector<CachedAnimationClip> m_animationClipCache;
-	std::unordered_map<Guid, AnimationClipHandle> m_loadedAnimationClips;
-
-	//------------------------------------------------------------------------------------------------
-	// Scene usage tracking. 
-	// Each SceneBase instance that has registered assets is tracked here.
-	//------------------------------------------------------------------------------------------------
-	std::unordered_map<const SceneBase*, SceneAssetUsage> m_sceneUsage;
-
+	//---------------------------------------------------------------------
 	// References to necessary engine systems for asset loading
+	//---------------------------------------------------------------------
 	rendering::Renderer* m_renderer = nullptr;
 	RenderAssetResources* m_renderAssets = nullptr;
 	AudioManager* m_pAudioManager = nullptr;
 
-	class AcquisitionBatch;
-
 private:
-	friend class SceneAssetAcquisition;
-	void ReleaseUnusedUsage(SceneAssetUsage& ending) noexcept;
 
-	rendering::ResourceRegistrationResult<rendering::MaterialShaderHandle> AcquireMaterialShader(const AssetEntry& entry);
+	// Return the loaded asset handle.
+	// If the asset is not loaded, load it and return the handle.
+	AssetLoadResult EnsureAssetLoaded(const Guid& guid);
+
+	// Ensure that all dependencies of the asset are loaded.
+	// Used in the every loading helper for each asset types if required.
+	rendering::Result LoadDependencies(const Guid& parent, std::vector<Guid> dependencies);
+
+	// Helper functions to load specific asset types.
+	AssetLoadResult LoadModelAsset(const Guid& guid);
+	AssetLoadResult LoadTextureAsset(const Guid& guid);
+	AssetLoadResult LoadMaterialAsset(const Guid& guid);
+	template<class Description>
+	AssetLoadResult RegisterRuntimeMaterial(const Description& desc);
+	AssetLoadResult LoadMaterialShaderAsset(const Guid& guid);
+	AssetLoadResult LoadAudioAsset(const Guid& guid);
+	AssetLoadResult LoadAnimationClipAsset(const Guid& guid);
+
+	// Helper functions to unload specific asset types.
+	rendering::Result UnloadLoadedAsset(const Guid& guid);
+	rendering::Result UnloadModelAsset(const Guid& guid);
+	rendering::Result UnloadTextureAsset(const Guid& guid);
+	rendering::Result UnloadMaterialAsset(const Guid& guid);
+	rendering::Result UnloadMaterialShaderAsset(const Guid& guid);
+	rendering::Result UnloadAudioAsset(const Guid& guid);
+	rendering::Result UnloadAnimationClipAsset(const Guid& guid);
+
+	// Helper functions to check if an asset has any loaded dependents.
+	bool HasLoadedDependent(const Guid& guid) const;
+	bool HasLoadedPathDependent(const std::string& pathKey) const;
+
+	// Helper for managing texture assets.
+	// Model asset references to textures that are not stored in the catalog.
+	AssetLoadResult RegisterTextureAsset(const std::filesystem::path& file);
+	AssetLoadResult LoadUncataloguedTexture(const std::string& pathKey);
+	rendering::Result DestroyTextureAsset(TextureAssetHandle handle);
+	rendering::Result UnloadUncataloguedTexture(const std::string& pathKey);
 
 	// Scans root directory recursively and creates or resolves a GUID for each asset file via .meta sidecar file.
 	// No asset is loaded at this time, only the catalog is built.

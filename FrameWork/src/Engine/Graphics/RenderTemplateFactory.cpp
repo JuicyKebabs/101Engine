@@ -8,6 +8,48 @@
 #include "Engine/Resource/RenderAssetResources.h"
 #include "Renderer/Renderer.h"
 
+#include <stdexcept>
+
+struct ComponentMaterialState::Registration
+{
+	AssetManager& assets;
+	std::optional<MaterialAssetHandle> handle;
+
+	~Registration()
+	{
+		if (handle)
+		{
+			const auto result = assets.DestroyMaterialAsset(*handle);
+
+			if (!result.IsSuccess())
+			{
+				DBG("Runtime material destruction: %s", result.message.c_str());
+			}
+		}
+	}
+};
+
+void ComponentMaterialState::Register(AssetManager& assets, const rendering::ShaderMaterialDesc& desc)
+{
+	auto registration = std::make_shared<Registration>(assets, std::nullopt);
+	const auto result = assets.RegisterMaterialAsset(desc);
+	registration->handle = result.GetHandle<MaterialAssetHandle>();
+
+	if (!registration->handle)
+	{
+		if (result.result.failureKind != rendering::FailureKind::General)
+		{
+			throw std::runtime_error("Runtime material registration: " + result.result.message);
+		}
+
+		DBG("Runtime material registration: %s", result.result.message.c_str());
+		return;
+	}
+
+	handle = assets.FindAssetContent(*registration->handle)->handle;
+	m_registration = std::move(registration);
+}
+
 SubmeshRenderTemplate MakeSubmeshRenderTemplate(
 	const EngineContext& context,
 	const GeometryInfo& geometry,
@@ -42,7 +84,6 @@ SubmeshRenderTemplate MakeSubmeshRenderTemplate(
 
 SubmeshRenderTemplate PrepareSubmeshRenderTemplate(
 	const EngineContext& context,
-	SceneBase& scene,
 	const GeometryInfo& geometry,
 	bool screen)
 {
@@ -50,10 +91,7 @@ SubmeshRenderTemplate PrepareSubmeshRenderTemplate(
 
 	if (context.pRenderAssets)
 	{
-		renderTemplate.materialDesc.handle =
-			context.pAssetManager->RegisterSceneMaterial(
-				scene,
-				renderTemplate.shaderMaterial);
+		renderTemplate.materialDesc.Register(*context.pAssetManager, renderTemplate.shaderMaterial);
 	}
 
 	return renderTemplate;
@@ -74,9 +112,6 @@ bool MeshMaterialReference::TrySet(Actor* owner, const AssetReference<MaterialAs
 	{
 		m_reference.SetGuid(reference.GetGuid());
 	}
-
-	m_handle = {};
-	m_boundScene = nullptr;
 
 	return true;
 }
@@ -99,11 +134,6 @@ bool MeshMaterialReference::Resolve(Actor* owner, SceneBase& scene)
 
 bool MeshMaterialReference::Acquire(SceneBase& scene, const Guid& guid)
 {
-	if (m_boundScene == &scene && m_reference.GetGuid() == guid)
-	{
-		return true;
-	}
-
 	const EngineContext* context = scene.GetEngineContext();
 
 	if (!context || !context->pAssetManager)
@@ -111,9 +141,17 @@ bool MeshMaterialReference::Acquire(SceneBase& scene, const Guid& guid)
 		return false;
 	}
 
-	const auto registration = context->pAssetManager->RegisterSceneMaterialAsset(scene, guid);
+	const auto* entry = context->pAssetManager->GetAssetEntry(guid);
 
-	if (!registration.result.IsSuccess())
+	if (!entry || entry->type != AssetType::Material)
+	{
+		return false;
+	}
+
+	const auto registration = context->pAssetManager->LoadAsset(guid);
+	const auto handle = registration.GetHandle<MaterialAssetHandle>();
+
+	if (!handle)
 	{
 		DBG("MeshMaterialReference: Failed to acquire material asset %s: %s", guid.ToString().c_str(), registration.result.message.c_str());
 		return false;
@@ -125,17 +163,23 @@ bool MeshMaterialReference::Acquire(SceneBase& scene, const Guid& guid)
 	resolved.resolved = true;
 
 	m_reference.SetValue(resolved);
-	m_handle = registration.handle;
-	m_boundScene = &scene;
 
 	return true;
 }
 
 rendering::MaterialHandle MeshMaterialReference::ForDraw(const SceneBase& scene) const
 {
-	if (m_boundScene == &scene)
+	const auto* context = scene.GetEngineContext();
+
+	if (m_reference.IsResolved() && context && context->pAssetManager)
 	{
-		return m_handle;
+		auto& assets = *context->pAssetManager;
+		const auto handle = assets.FindLoadedAsset<MaterialAssetHandle>(m_reference.GetGuid());
+
+		if (const auto* material = handle ? assets.FindAssetContent(*handle) : nullptr)
+		{
+			return material->handle;
+		}
 	}
 
 	return {};

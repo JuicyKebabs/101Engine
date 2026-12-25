@@ -156,11 +156,13 @@ void Player::Update()
 
 						if (context && context->pAssetManager && context->pAudioManager)
 						{
-							const AudioHandle sound = context->pAssetManager->GetAudioHandle(m_fireSoundRef.GetGuid());
+							auto& assets = *context->pAssetManager;
+							const auto handle = assets.LoadAsset(m_fireSoundRef.GetGuid()).GetHandle<AudioAssetHandle>();
+							const auto* sound = handle ? assets.FindAssetContent(*handle) : nullptr;
 
-							if (sound != InvalidAudioHandle)
+							if (sound)
 							{
-								context->pAudioManager->Play(sound);
+								context->pAudioManager->Play(sound->audio);
 							}
 						}
 					}
