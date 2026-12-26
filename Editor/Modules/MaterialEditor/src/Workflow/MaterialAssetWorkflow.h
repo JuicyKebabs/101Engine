@@ -14,10 +14,8 @@ class AssetManager;
 namespace MaterialAssetWorkflow
 {
 	void NewMaterial(
-		rendering::Renderer& renderer,
-		AssetManager& assetManager,
 		MaterialEditState& editingState,
-		MaterialPreviewState& previewState);
+		ShaderSourceEditMode editMode);
 
 	void OpenMaterial(
 		rendering::Renderer& renderer,

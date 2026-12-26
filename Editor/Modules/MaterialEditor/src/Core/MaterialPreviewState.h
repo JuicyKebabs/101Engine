@@ -8,6 +8,8 @@
 #include <optional>
 
 namespace rendering { class Renderer; }
+class AssetManager;
+struct MaterialEditState;
 
 //--------------------------------------------------------------------------------
 // MaterialPreviewState
@@ -38,6 +40,11 @@ public:
 	bool NeedsShaderUpdate(const rendering::MaterialShaderDesc& shaderDesc) const;
 	bool NeedsAssetUpdate(const MaterialAsset& asset) const;
 
+	bool UpdatePreviewMaterial(
+		rendering::Renderer& renderer,
+		AssetManager& assetManager,
+		MaterialEditState& editingState);
+
 private:
 	PreviewMeshType m_meshType = PreviewMeshType::Sphere;
 	PreviewCameraControl m_cameraControl;
@@ -49,5 +56,8 @@ private:
 	// Cached information about last updated material shader and asset to avoid unnecessary updates.
 	rendering::MaterialShaderDesc m_lastShaderDesc;
 	MaterialAsset m_lastAsset;
+
+	// Handle to the material shader used for rendering the material preview.
+	std::optional<rendering::MaterialShaderHandle> m_previewShaderHandle;
 
 };

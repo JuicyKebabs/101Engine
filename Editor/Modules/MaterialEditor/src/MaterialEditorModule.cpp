@@ -64,6 +64,7 @@ void MaterialEditorModule::DrawUI()
 {
 	m_menuBarCallbacks.canSave = m_editingState.HasAsset();
 	m_menuBar.Render(m_menuBarCallbacks);
+	m_toolBar.Render(m_toolBarCallbacks);
 	m_detailsPanel.Render(m_detailsPanelCallbacks, m_editingState.GetEditingAsset(),
 		*m_engineContext->pAssetManager);
 	RenderUnsavedAssetModal();
@@ -110,12 +111,25 @@ void MaterialEditorModule::ExecuteAssetAction(PendingAssetAction action)
 {
 	switch (action)
 	{
-	case PendingAssetAction::NewMaterial:
-		MaterialAssetWorkflow::NewMaterial(m_editingState, m_previewState);
+	case PendingAssetAction::NewHLSLMaterial:
+	case PendingAssetAction::NewGraphMaterial:
+	{
+		const auto mode = action == PendingAssetAction::NewHLSLMaterial
+			? ShaderSourceEditMode::HLSL
+			: ShaderSourceEditMode::Graph;
+
+		MaterialAssetWorkflow::NewMaterial(m_editingState, mode);
+
 		break;
+	}
 
 	case PendingAssetAction::OpenMaterial:
-		MaterialAssetWorkflow::OpenMaterial(m_editingState, m_previewState);
+		MaterialAssetWorkflow::OpenMaterial(
+			*m_engineContext->pRenderer,
+			*m_engineContext->pAssetManager,
+			m_editingState,
+			m_previewState);
+
 		break;
 
 	case PendingAssetAction::CloseWindow:
@@ -199,6 +213,9 @@ rendering::Result MaterialEditorModule::AppendRenderData(rendering::FrameRenderD
 {
 	const auto& meshShaders = m_engineContext->pRenderAssets->MeshShaders();
 
+	//-----------------------------------------------------------------------
+	// Add the preview view to the frame render data.
+	//-----------------------------------------------------------------------
 	rendering::RenderView preview{};
 	preview.id = PreviewViewId;
 	preview.kind = rendering::ViewKind::Scene;
@@ -211,17 +228,53 @@ rendering::Result MaterialEditorModule::AppendRenderData(rendering::FrameRenderD
 	preview.clearColor = PreviewClearColor;
 	frame.views.push_back(preview);
 
+	//-----------------------------------------------------------------------
+	// Update the preview material based on the current editing asset state.
+	//-----------------------------------------------------------------------
+	if (m_editingState.NeedsPreviewUpdate())
+	{
+		bool updated = m_previewState.UpdatePreviewMaterial(
+			*m_engineContext->pRenderer,
+			*m_engineContext->pAssetManager,
+			m_editingState);
+
+		if (updated)
+		{
+			m_editingState.MarkPreviewUpdated();
+		}
+		else
+		{
+			m_editingState.MarkPreviewUpdateFailed();
+			DBG("Material Editor: Failed to update the preview material.");
+		}
+	}
+
+	//-----------------------------------------------------------------------
+	// Add the preview mesh to the frame render data.
+	//-----------------------------------------------------------------------
 	rendering::RenderObject previewMesh{};
 	previewMesh.geometry = GetPreviewMeshHandle();
 
 	// Use the default material if the preview material is not yet created or failed to compile.
 	auto materialHandle = m_previewState.GetPreviewMaterialHandle();
-	previewMesh.materialBinding.handle = materialHandle ? *materialHandle : m_previewAssets.DefaultMaterial();
+
+	if (materialHandle && !m_editingState.IsPreviewUpdateFailed())
+	{
+		previewMesh.materialBinding.handle = *materialHandle;
+		previewMesh.materialBinding.overrides = m_editingState.GetMaterialOverrides(*m_engineContext->pAssetManager);
+	}
+	else
+	{
+		previewMesh.materialBinding.handle = m_previewAssets.DefaultMaterial();
+	}
 
 	previewMesh.vertexFactoryBinding.handle = meshShaders.staticMesh;
 	previewMesh.targetViews.push_back(PreviewViewId);
 	frame.objects.push_back(std::move(previewMesh));
 
+	//-----------------------------------------------------------------------
+	// Add other render data to the frame render data.
+	//-----------------------------------------------------------------------
 	frame.lights.directionalLight = m_previewAssets.DefaultDirectionalLight();
 	frame.shadowPassShader = meshShaders.shadow;
 
@@ -256,9 +309,13 @@ void MaterialEditorModule::InitializeCallbacks()
 	//-------------------------------------------------------------
 	// Menu bar callbacks.
 	//-------------------------------------------------------------
-	m_menuBarCallbacks.onNewMaterial = [this]()
+	m_menuBarCallbacks.onNewMaterial = [this](ShaderSourceEditMode mode)
 	{
-		RequestAssetAction(PendingAssetAction::NewMaterial);
+		const auto action = mode == ShaderSourceEditMode::HLSL
+			? PendingAssetAction::NewHLSLMaterial
+			: PendingAssetAction::NewGraphMaterial;
+
+		RequestAssetAction(action);
 	};
 	m_menuBarCallbacks.onOpenMaterial = [this]()
 	{
@@ -272,33 +329,20 @@ void MaterialEditorModule::InitializeCallbacks()
 	{
 		MaterialAssetWorkflow::SaveMaterialAs(m_editingState);
 	};
-	m_menuBarCallbacks.onNewMaterialShader = [this]()
+	m_menuBarCallbacks.onOpenMaterialShaderSource = [this]()
 	{
-		MaterialShaderWorkflow::NewMaterialShader(*m_engineContext->pAssetManager);
+		MaterialShaderWorkflow::OpenMaterialShaderSource(*m_engineContext->pAssetManager, m_editingState);
 	};
-	m_menuBarCallbacks.onOpenMaterialShader = [this]()
+
+	m_toolBarCallbacks.onCompileMaterialShader = []()
 	{
-		MaterialShaderWorkflow::OpenMaterialShader();
+		MessageBoxW(GetActiveWindow(), L"Material shader compilation is not implemented yet.",
+			L"Material Editor", MB_OK | MB_ICONINFORMATION);
 	};
 
 	//-------------------------------------------------------------
 	// Details panel callbacks.
 	//-------------------------------------------------------------
-	m_detailsPanelCallbacks.onShaderChanged = [this](Guid shaderAssetId)
-	{
-		MaterialShaderWorkflow::UpdatePreviewMaterialShader(
-			shaderAssetId,
-			*m_engineContext->pRenderer,
-			*m_engineContext->pAssetManager,
-			m_editingState,
-			m_previewState);
-
-		m_editingState.SetShaderAsset(shaderAssetId);
-	};
-	m_detailsPanelCallbacks.onShaderOpened = [this](std::filesystem::path path)
-	{
-		MaterialShaderWorkflow::OpenMaterialShaderWithPath(path);
-	};
 	m_detailsPanelCallbacks.onBlendModeChanged = [this](rendering::BlendMode mode)
 	{
 		m_editingState.SetBlendMode(mode);

@@ -6,6 +6,11 @@
 #include <cstdint>
 #include <type_traits>
 
+//--------------------------------------------------------------------------------------------
+// ShaderCommonInputs.h
+// Pre-defined shader constant buffer layouts for CPU/GPU reflection and command preparation.
+//--------------------------------------------------------------------------------------------
+
 namespace rendering::detail
 {
 

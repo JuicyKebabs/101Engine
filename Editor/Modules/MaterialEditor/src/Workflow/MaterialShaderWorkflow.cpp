@@ -1,5 +1,6 @@
 #include "MaterialShaderWorkflow.h"
-#include "MaterialFileDialog.h"
+#include "MaterialAssetWorkflow.h"
+#include "Core/MaterialFileDialog.h"
 
 #include "Engine/Core/GUID/GuidGenerator.h"
 #include "Engine/Core/Path/PathManager.h"
@@ -19,27 +20,6 @@ namespace fs = std::filesystem;
 using MaterialFileDialog::PickMaterialFile;
 using MaterialFileDialog::ReportError;
 
-//----------------------------------------------------------------
-// Material shader template.
-//----------------------------------------------------------------
-constexpr char MaterialShaderTemplate[] =
-R"(#include "MeshMaterialInterface.hlsli"
-
-void EvaluateVertex(inout MaterialVertex vertex)
-{
-}
-
-float4 EvaluateSurface(SurfaceInput input)
-{
-	return float4(1.0f, 1.0f, 1.0f, 1.0f);
-}
-
-float GetAlphaCutoff()
-{
-	return 0.0f;
-}
-)";
-
 bool WriteNewMaterialShader(const fs::path& path)
 {
 	// Create a new file for the material shader.
@@ -57,12 +37,12 @@ bool WriteNewMaterialShader(const fs::path& path)
 		return false;
 	}
 
-	constexpr DWORD size = static_cast<DWORD>(sizeof(MaterialShaderTemplate) - 1);
+	constexpr DWORD size = static_cast<DWORD>(sizeof(MaterialShaderWorkflow::MaterialShaderTemplate) - 1);
 	DWORD written = 0;
 
 	// Write the template to the file and check whether the write was successful.
 	const bool complete =
-		WriteFile(file, MaterialShaderTemplate, size, &written, nullptr) &&
+		WriteFile(file, MaterialShaderWorkflow::MaterialShaderTemplate, size, &written, nullptr) &&
 		written == size;
 
 	CloseHandle(file);
@@ -75,7 +55,7 @@ bool WriteNewMaterialShader(const fs::path& path)
 	return complete;
 }
 
-}
+}	// namespace
 
 namespace MaterialShaderWorkflow
 {
@@ -181,21 +161,51 @@ bool NewMaterialShader(AssetManager& assetManager)
 	
 }
 
-bool OpenMaterialShader()
+bool OpenMaterialShaderSource(AssetManager& assetManager, MaterialEditState& editingState)
 {
-	const HWND owner = GetActiveWindow();
-	const fs::path folder = PathManager::Resolve("asset");
-	const COMDLG_FILTERSPEC filter{ L"HLSL (*.hlsl)", L"*.hlsl" };
+	if (!editingState.HasSavedAsset())
+	{
+		// The editing asset is not exists on disk, require the user to save it first.
+		// Visual Studio cannot open a shader source file that is not yet saved to disk.
+		bool saved = MaterialAssetWorkflow::SaveMaterialAs(editingState);
 
-	// Prompt the user to select a material shader file to open.
-	const fs::path selected = PickMaterialFile(owner, folder, false, filter, L"hlsl");
+		if (!saved)
+		{
+			return false;
+		}
+	}
+	else if (editingState.IsShaderSourceUnsaved())
+	{
+		// The shader source file is exists on disk, but the editing shader source is not saved to disk.
+		// Automatically save the editing shader source to disk before opening it in Visual Studio.
+		bool saved = MaterialAssetWorkflow::SaveMaterial(editingState);
 
-	if (selected.empty())
+		if (!saved)
+		{
+			return false;
+		}
+	}
+
+	auto editingAsset = editingState.GetEditingAsset();
+
+	if (!editingAsset)
 	{
 		return false;
 	}
 
-	return OpenMaterialShaderWithPath(selected);
+	auto shaderAssetId = editingAsset->shader;
+
+	if (!shaderAssetId.IsValid())
+	{
+		return false;
+	}
+	
+	auto entry = assetManager.GetAssetEntry(shaderAssetId);
+
+	const fs::path assetRoot = PathManager::Resolve("asset");
+	const  fs::path shaderPath = assetRoot / entry->relativePath;
+
+	return OpenMaterialShaderWithPath(shaderPath);
 }
 
 bool OpenMaterialShaderWithPath(const std::filesystem::path& selected)
@@ -267,64 +277,42 @@ bool OpenMaterialShaderWithPath(const std::filesystem::path& selected)
 		ReportError(owner, L"Could not resolve the material shader path.");
 		return false;
 	}
-
 }
 
-bool UpdatePreviewMaterialShader(
-	const Guid& shaderAssetId,
-	rendering::Renderer& renderer,
-	AssetManager& assetManager,
-	MaterialEditState& editingState,
-	MaterialPreviewState& previewState)
+bool OnCompileMaterial(MaterialEditState& editingState)
 {
-	if (!shaderAssetId.IsValid())
+	ShaderSourceEditMode mode = editingState.GetShaderSourceEditMode();
+
+	std::string newSource;
+
+	switch (mode)
 	{
-		return false;
+	case ShaderSourceEditMode::HLSL:
+		// Load source string from the corresponding hlsl file on disk.
+
+		break;
+	case ShaderSourceEditMode::Graph:
+		// Convert graph nodes to HLSL source code.
+
+		break;
+	default:
+		break;
 	}
 
-	//---------------------------------------------------------------
-	// Update preview state
-	//---------------------------------------------------------------
-	auto materialHandle = previewState.GetPreviewMaterialHandle();
+	// Apply the new shader source to the editing state.
+	editingState.SetEditingShaderSource(std::move(newSource));
 	
-	// Preview state must have a valid material handle to update the shader.
-	if (!materialHandle.has_value())
-	{
-		return false;
-	}
+	// Analyze the material shader source to extract the parameters.
 
-	rendering::ShaderMaterialDesc desc;
-	auto result = renderer.GetMaterialDesc(*materialHandle, desc);
-
-	if (!result.IsSuccess())
-	{
-		return false;
-	}
-
-	// Update the shader handle in the material description with the new shader asset ID.
-	const auto shaderHandle = assetManager.LoadAsset(shaderAssetId).GetHandle<MaterialShaderAssetHandle>();
-	const auto* shader = shaderHandle ? assetManager.FindAssetContent(*shaderHandle) : nullptr;
-
-	if (!shader)
-	{
-		return false;
-	}
-
-	desc.shader = shader->handle;
-	result = renderer.UpdateMaterial(*materialHandle, desc);
-
-	if (!result.IsSuccess())
-	{
-		return false;
-	}
+	// Apply the new parameter declarations to the editing material asset.
 
 
-	//---------------------------------------------------------------
-	// Update the editing state.
-	//---------------------------------------------------------------
-
-
+	// Mark the preview update state to pending.
+	// The preview material will be updated on the next render frame.
+	// Actual material shader registrtation and updating material is handled in MaterialPreviewState::UpdatePreviewMaterial().
+	// Shader compilation and variant generation is handled in the renderer after the preview material is updated.
+	editingState.MarkPreviewUpdated();
 	return true;
 }
 
-}
+}	// namespace MaterialShaderWorkflow

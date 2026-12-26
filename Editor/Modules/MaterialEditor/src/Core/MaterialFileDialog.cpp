@@ -1,5 +1,8 @@
 #include "MaterialFileDialog.h"
 
+#include "Engine/Core/String/StringEncoding.h"
+#include "Renderer/Result.h"
+
 #include <wrl/client.h>
 
 #include <memory>
@@ -13,6 +16,12 @@ using Microsoft::WRL::ComPtr;
 void ReportError(HWND owner, const wchar_t* message)
 {
 	MessageBoxW(owner, message, L"Material Editor", MB_OK | MB_ICONERROR);
+}
+
+void ReportError(HWND owner, const rendering::Result& result)
+{
+	const auto message = StringEncoding::Utf8ToWide(result.message);
+	ReportError(owner, message.empty() ? L"Material file operation failed." : message.c_str());
 }
 
 fs::path PickMaterialFile(

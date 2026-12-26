@@ -7,6 +7,7 @@
 #include "Core/EditorCallbacks.h"
 #include "UI/PreviewPanel.h"
 #include "UI/MenuBar.h"
+#include "UI/ToolBar.h"
 #include "UI/DetailsPanel.h"
 
 //----------------------------------------------------------------------------------
@@ -43,7 +44,8 @@ private:
 	enum class PendingAssetAction
 	{
 		None,
-		NewMaterial,
+		NewHLSLMaterial,
+		NewGraphMaterial,
 		OpenMaterial,
 		CloseWindow
 	};
@@ -57,6 +59,8 @@ private:
 	PreviewPanel m_previewPanel;
 	MenuBar m_menuBar;
 	MenuBarCallbacks m_menuBarCallbacks;
+	ToolBar m_toolBar;
+	ToolBarCallbacks m_toolBarCallbacks;
 	DetailsPanel m_detailsPanel;
 	DetailsPanelCallbacks m_detailsPanelCallbacks;
 

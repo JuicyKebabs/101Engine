@@ -8,63 +8,6 @@
 namespace
 {
 
-namespace fs = std::filesystem;
-
-void RenderMaterialShaderAsset(
-	const DetailsPanelCallbacks& callbacks,
-	const Guid& assetId,
-	const AssetManager& assetManager)
-{
-	if (!editor::ui::BeginPropertyTable("ShaderTable"))
-	{
-		return;
-	}
-
-	Guid selected;
-
-	editor::ui::BeginPropertyRow("Material Shader");
-
-	const bool changed = AssetPicker::Draw(
-		"##Shader",
-		assetManager,
-		AssetType::MaterialShader,
-		assetId,
-		selected);
-
-	// Check whether the assigned shader exists.
-	const auto* entry = assetId.IsValid()
-		? assetManager.GetAssetEntry(assetId)
-		: nullptr;
-
-	const bool canOpen =
-		!changed &&
-		entry &&
-		entry->type == AssetType::MaterialShader;
-
-	ImGui::BeginDisabled(!canOpen);
-
-	const bool opened = ImGui::Button("Open in Visual Studio");
-
-	ImGui::EndDisabled();
-
-	editor::ui::EndPropertyTable();
-
-	// Notify after rendering the UI.
-	if (changed)
-	{
-		callbacks.onShaderChanged(selected);
-	}
-	else if (opened)
-	{
-		const auto& shaderPath = assetManager.GetAssetPath(assetId);
-
-		if (!shaderPath.empty() && fs::exists(shaderPath))
-		{
-			callbacks.onShaderOpened(std::filesystem::path(shaderPath));
-		}
-	}
-}
-
 void RenderSettings(const DetailsPanelCallbacks& callbacks, const rendering::MaterialRenderSettings& settings)
 {
 	if (!editor::ui::BeginPropertyTable("SettingsTable"))
@@ -108,7 +51,7 @@ void RenderSettings(const DetailsPanelCallbacks& callbacks, const rendering::Mat
 	// Cull mode combo box.
 	editor::ui::BeginPropertyRow("Cull Mode");
 
-	const char* cullModeNames[] = { "None", "Front", "Back" };
+	const char* cullModeNames[] = { "None", "Back", "Front" };
 
 	if (ImGui::Combo(
 		"##Cull Mode",
@@ -179,13 +122,6 @@ void DetailsPanel::Render(
 			ImGui::TextUnformatted("No material asset loaded.");
 			ImGui::End();
 			return;
-		}
-
-		if (ImGui::CollapsingHeader(
-			"Material Shader",
-			ImGuiTreeNodeFlags_DefaultOpen))
-		{
-			RenderMaterialShaderAsset(callbacks, asset->shader, assetManager);
 		}
 
 		if (ImGui::CollapsingHeader(

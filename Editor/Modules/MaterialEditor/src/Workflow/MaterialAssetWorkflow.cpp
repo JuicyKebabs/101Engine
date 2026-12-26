@@ -1,11 +1,11 @@
 #include "MaterialAssetWorkflow.h"
-#include "MaterialFileDialog.h"
+#include "MaterialShaderWorkflow.h"
+#include "Core/MaterialFileDialog.h"
 
 #include "Renderer/Renderer.h"
 
 #include "Engine/Core/GUID/GuidGenerator.h"
 #include "Engine/Core/Path/PathManager.h"
-#include "Engine/Core/String/StringEncoding.h"
 #include "Engine/Resource/AssetManager.h"
 #include "Engine/Resource/MetaFile.h"
 
@@ -17,12 +17,6 @@ namespace
 namespace fs = std::filesystem;
 using MaterialFileDialog::PickMaterialFile;
 using MaterialFileDialog::ReportError;
-
-void ReportError(HWND owner, const rendering::Result& result)
-{
-	const auto message = StringEncoding::Utf8ToWide(result.message);
-	ReportError(owner, message.empty() ? L"Material file operation failed." : message.c_str());
-}
 
 fs::path ProjectMaterialsFolder()
 {
@@ -110,133 +104,37 @@ bool SaveTo(HWND owner, fs::path path, MaterialEditState& state)
 	}
 }
 
-rendering::Result MaterialAssetToShaderDesc(
-	const MaterialAsset& asset,
-	rendering::ShaderMaterialDesc& output,
-	AssetManager& assetManager)
-{
-	const auto loadedShader = assetManager.LoadAsset(asset.shader);
-	const auto shaderHandle = loadedShader.GetHandle<MaterialShaderAssetHandle>();
-	const auto* shader = shaderHandle ? assetManager.FindAssetContent(*shaderHandle) : nullptr;
-
-	if (!shader)
-	{
-		if (!loadedShader.result.IsSuccess())
-		{
-			return loadedShader.result;
-		}
-
-		return {false, "The preview requires a material shader asset."};
-	}
-
-	rendering::ShaderMaterialDesc candidate;
-
-	candidate.shader = shader->handle;
-	candidate.renderSettings = asset.renderSettings;
-	candidate.parameters.reserve(asset.parameters.size());
-
-	// Convert parameters.
-	for (const auto& assetParam : asset.parameters)
-	{
-		rendering::MaterialParameter parameter;
-		auto result = ConvertMaterialParameter(assetParam, [&](const Guid& guid)
-		{
-			const auto handle = assetManager.LoadAsset(guid).GetHandle<TextureAssetHandle>();
-			const auto* texture = handle ? assetManager.FindAssetContent(*handle) : nullptr;
-			return texture ? texture->texture : rendering::TextureHandle{};
-		}, parameter);
-
-		if (!result.IsSuccess())
-		{
-			return result;
-		}
-
-		candidate.parameters.push_back(std::move(parameter));
-	}
-
-	output = std::move(candidate);
-
-	return {};
-}
-
-bool ApplyMaterialAssetToPreview(
-	HWND owner,
-	rendering::Renderer& renderer,
-	AssetManager& assetManager,
-	MaterialPreviewState& state,
-	const MaterialAsset& snapshot)
-{
-	if (!state.NeedsAssetUpdate(snapshot))
-	{
-		return true;
-	}
-
-	
-
-	rendering::ShaderMaterialDesc desc;
-	const auto prepared = MaterialAssetToShaderDesc(snapshot, desc, assetManager);
-
-	if (!prepared.IsSuccess())
-	{
-		ReportError(owner, prepared);
-		return false;
-	}
-
-	auto previewHandle = state.GetPreviewMaterialHandle();
-
-	if (!previewHandle.has_value())
-	{// Create a new material for the preview if one does not exist.
-		auto result = renderer.RegisterMaterial(desc);
-
-		if (!result.result.IsSuccess())
-		{
-			ReportError(owner, result.result);
-			return false;
-		}
-
-		state.SetPreviewMaterialHandle(result.handle);
-	}
-	else
-	{// Update the existing preview material with the new asset data.
-		auto result = renderer.UpdateMaterial(previewHandle.value(), desc);
-
-		if (!result.IsSuccess())
-		{
-			ReportError(owner, result);
-			return false;
-		}
-	}
-
-	return true;
-
-}
-
 }
 
 namespace MaterialAssetWorkflow
 {
 
 void NewMaterial(
-	rendering::Renderer& renderer,
-	AssetManager& assetManager,
 	MaterialEditState& editingState,
-	MaterialPreviewState& previewState)
+	ShaderSourceEditMode editMode)
 {
-	const HWND owner = GetActiveWindow();
+	std::string shaderSource;
 
-	const fs::path templatePath = ProjectMaterialsFolder() / L"SimplePBR.material";
-
-	MaterialAsset asset;
-	const auto result = ::LoadMaterialAsset(templatePath, asset);
-
-	if (!result.IsSuccess())
+	switch (editMode)
 	{
-		ReportError(owner, result);
-		return;
+	case ShaderSourceEditMode::HLSL:
+		shaderSource = MaterialShaderWorkflow::MaterialShaderTemplate;
+		break;
+
+	case ShaderSourceEditMode::Graph:
+		// Convert template graph nodes to HLSL source code.
+
+		break;
+	default:
+		break;
 	}
 
-	editingState.StartNewMaterial(std::move(asset));
-	ApplyMaterialAssetToPreview(owner, renderer, assetManager, previewState, *editingState.GetEditingAsset());
+	MaterialAsset asset;
+
+	editingState.StartNewMaterial(
+		std::move(asset),
+		std::move(shaderSource),
+		editMode);
 }
 
 void OpenMaterial(
@@ -245,6 +143,7 @@ void OpenMaterial(
 	MaterialEditState& editingState,
 	MaterialPreviewState& previewState)
 {
+	// Open a file dialog to select a material asset to open.
 	const HWND owner = GetActiveWindow();
 	auto path = PickMaterialFile(owner, InitialFolder(editingState), false);
 
@@ -253,8 +152,9 @@ void OpenMaterial(
 		return;
 	}
 
+	// Load the selected material asset.
 	MaterialAsset asset;
-	const auto result = ::LoadMaterialAsset(path, asset);
+	const auto result = LoadMaterialAsset(path, asset);
 
 	if (!result.IsSuccess())
 	{
@@ -262,8 +162,8 @@ void OpenMaterial(
 		return;
 	}
 
+	// Update the editing state and preview with the loaded material asset.
 	editingState.OpenMaterialAsset(std::move(path), std::move(asset));
-	ApplyMaterialAssetToPreview(owner, renderer, assetManager, previewState, *editingState.GetEditingAsset());
 }
 
 bool SaveMaterial(MaterialEditState& editingState)

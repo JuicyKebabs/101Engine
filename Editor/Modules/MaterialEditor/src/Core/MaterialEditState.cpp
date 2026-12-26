@@ -1,13 +1,19 @@
 #include "MaterialEditState.h"
 
+#include "Engine/Resource/AssetManager.h"
+#include "engine/Core/Debug/Debug.h"
+
 #include <utility>
 
-void MaterialEditState::StartNewMaterial(MaterialAsset asset)
+void MaterialEditState::StartNewMaterial(MaterialAsset asset, std::string shaderSource, ShaderSourceEditMode editMode)
 {
 	m_editingAssetState = std::move(asset);
 	m_savedAssetState.reset();
-	m_materialAssetPass.clear();
-	m_isApplied = false;
+	m_materialAssetPath.clear();
+	m_previewUpdateState = PreviewUpdateState::Pending;
+	m_editingShaderSource = std::move(shaderSource);
+	m_savedShaderSource.clear();
+	m_shaderSourceEditMode = editMode;
 }
 
 void MaterialEditState::OpenMaterialAsset(std::filesystem::path path, MaterialAsset asset)
@@ -15,13 +21,46 @@ void MaterialEditState::OpenMaterialAsset(std::filesystem::path path, MaterialAs
 	MaterialAsset snapshot = asset;
 	m_editingAssetState = std::move(asset);
 	MarkSaved(std::move(path), std::move(snapshot));
-	m_isApplied = false;
+	m_previewUpdateState = PreviewUpdateState::Pending;
 }
 
 void MaterialEditState::MarkSaved(std::filesystem::path path, MaterialAsset snapshot) noexcept
 {
-	m_materialAssetPass = std::move(path);
+	m_materialAssetPath = std::move(path);
 	m_savedAssetState = std::move(snapshot);
+}
+
+std::vector<rendering::MaterialParameter> MaterialEditState::GetMaterialOverrides(AssetManager& assetManager) const
+{
+	if (!m_editingAssetState || m_previewUpdateState != PreviewUpdateState::Applied)
+	{
+		return {};
+	}
+
+	std::vector<rendering::MaterialParameter> outputs;
+	outputs.reserve(m_editingAssetState->parameters.size());
+
+	for (const auto& param : m_editingAssetState->parameters)
+	{
+		rendering::MaterialParameter output;
+
+		auto result = ConvertMaterialParameter(param, [&](const Guid& guid)
+			{
+				const auto handle = assetManager.LoadAsset(guid).GetHandle<TextureAssetHandle>();
+				const auto* texture = handle ? assetManager.FindAssetContent(*handle) : nullptr;
+				return texture ? texture->texture : rendering::TextureHandle{};
+			}, output);
+
+		if (!result.IsSuccess())
+		{
+			DBG("GetMaterialOverrides: Material parameter conversion failed: %s", result.message.c_str());
+			continue;
+		}
+
+		outputs.push_back(std::move(output));
+	}
+
+	return outputs;
 }
 
 void MaterialEditState::SetBlendMode(rendering::BlendMode mode)
@@ -38,6 +77,7 @@ void MaterialEditState::SetBlendMode(rendering::BlendMode mode)
 	}
 
 	m_editingAssetState->renderSettings.blend = mode;
+	m_previewUpdateState = PreviewUpdateState::Pending;
 }
 
 void MaterialEditState::SetDepthMode(rendering::DepthMode mode)
@@ -56,6 +96,7 @@ void MaterialEditState::SetDepthMode(rendering::DepthMode mode)
 	}
 
 	m_editingAssetState->renderSettings.depth = mode;
+	m_previewUpdateState = PreviewUpdateState::Pending;
 }
 
 void MaterialEditState::SetCullMode(rendering::CullMode mode)
@@ -74,6 +115,7 @@ void MaterialEditState::SetCullMode(rendering::CullMode mode)
 	}
 
 	m_editingAssetState->renderSettings.cull = mode;
+	m_previewUpdateState = PreviewUpdateState::Pending;
 }
 
 void MaterialEditState::SetFillMode(rendering::FillMode mode)
@@ -90,6 +132,7 @@ void MaterialEditState::SetFillMode(rendering::FillMode mode)
 	}
 
 	m_editingAssetState->renderSettings.fill = mode;
+	m_previewUpdateState = PreviewUpdateState::Pending;
 }
 
 void MaterialEditState::SetParameterValue(const std::string& name, const MaterialAssetValue& value)
@@ -101,19 +144,25 @@ void MaterialEditState::SetParameterValue(const std::string& name, const Materia
 
 	for (auto& parameter : m_editingAssetState->parameters)
 	{
-		bool isSameType = std::visit(
-			[&](const auto& v) -> bool
-			{
-				using T = std::decay_t<decltype(v)>;
-				return std::holds_alternative<T>(value);
-			},
-			parameter.defaultValue);
-
-		if (parameter.name == name && isSameType)
+		if (parameter.name != name || parameter.defaultValue.index() != value.index())
 		{
-			parameter.defaultValue = value;
+			continue;
+		}
+
+		const MaterialAssetParameter candidate{ name, value };
+		if (parameter == candidate)
+		{
 			return;
 		}
+
+		parameter.defaultValue = value;
+
+		if (IsPreviewUpdateFailed())
+		{
+			MarkPreviewUpdatePending();
+		}
+
+		return;
 	}
 }
 
@@ -125,4 +174,5 @@ void MaterialEditState::SetShaderAsset(const Guid& shaderAssetId)
 	}
 
 	m_editingAssetState->shader = shaderAssetId;
+	m_previewUpdateState = PreviewUpdateState::Pending;
 }

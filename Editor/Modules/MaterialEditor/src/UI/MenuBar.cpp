@@ -22,7 +22,21 @@ void MenuBar::Render(const MenuBarCallbacks& callbacks)
 	//---------------------------------------------------------------
 	if (ImGui::BeginMenu("File"))
 	{
-		drawAction("New Material", callbacks.onNewMaterial);
+		if (ImGui::BeginMenu("New Material", static_cast<bool>(callbacks.onNewMaterial)))
+		{
+			if (ImGui::MenuItem("HLSL Material"))
+			{
+				callbacks.onNewMaterial(ShaderSourceEditMode::HLSL);
+			}
+
+			if (ImGui::MenuItem("Graph Material"))
+			{
+				callbacks.onNewMaterial(ShaderSourceEditMode::Graph);
+			}
+
+			ImGui::EndMenu();
+		}
+
 		drawAction("Open Material…", callbacks.onOpenMaterial);
 		drawAction("Save Material", callbacks.onSaveMaterial, callbacks.canSave);
 		drawAction("Save As…", callbacks.onSaveMaterialAs, callbacks.canSave);
@@ -34,8 +48,7 @@ void MenuBar::Render(const MenuBarCallbacks& callbacks)
 	//---------------------------------------------------------------
 	if (ImGui::BeginMenu("Shader"))
 	{
-		drawAction("New Material Shader…", callbacks.onNewMaterialShader);
-		drawAction("Open Material Shader…", callbacks.onOpenMaterialShader);
+		drawAction("Open shader source…", callbacks.onOpenMaterialShaderSource);
 		ImGui::EndMenu();
 	}
 

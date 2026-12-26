@@ -5,27 +5,27 @@
 #include <string>
 #include <filesystem>
 
+//------------------------------------------------------------
+// EditorCallbacks.h
+// Callback interfaces for the material editor UI components.
+//------------------------------------------------------------
+
 struct MenuBarCallbacks
 {
 	bool canSave = false;
 
 	// File menu
-	std::function<void()> onNewMaterial;
+	std::function<void(ShaderSourceEditMode)> onNewMaterial;
 	std::function<void()> onOpenMaterial;
 	std::function<void()> onSaveMaterial;
 	std::function<void()> onSaveMaterialAs;
 
 	// Shader menu
-	std::function<void()> onNewMaterialShader;
-	std::function<void()> onOpenMaterialShader;
+	std::function<void()> onOpenMaterialShaderSource;
 };
 
 struct DetailsPanelCallbacks
 {
-	// Shader operations
-	std::function<void(Guid)> onShaderChanged;
-	std::function<void(std::filesystem::path)> onShaderOpened;
-
 	// Render settings
 	std::function<void(rendering::BlendMode)> onBlendModeChanged;
 	std::function<void(rendering::DepthMode)> onDepthModeChanged;
@@ -34,4 +34,9 @@ struct DetailsPanelCallbacks
 
 	// Material parameter changes
 	std::function<void(std::string, const MaterialAssetValue&)> onParameterChanged;
+};
+
+struct ToolBarCallbacks
+{
+	std::function<void()> onCompileMaterialShader;
 };

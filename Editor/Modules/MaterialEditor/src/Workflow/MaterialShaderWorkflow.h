@@ -1,8 +1,6 @@
 #pragma once
 
-#include "Core/MaterialPreviewState.h"
 #include "Core/MaterialEditState.h"
-#include "Engine/Core/GUID/Guid.h"
 
 #include <filesystem>
 
@@ -10,20 +8,38 @@ class AssetManager;
 
 namespace MaterialShaderWorkflow
 {
-	bool NewMaterialShader(AssetManager& assetManager);
-	bool OpenMaterialShader();
-	bool OpenMaterialShaderWithPath(const std::filesystem::path& path);
 
-	// Get the handle to the previewd material, and update the
-	// MaterialShaderHandle which is referenced by the preview material.
-	// Parameters of the previewd material and editing asset are also updated and synchronized.
-	// Used when applied shader asset is changed or
-	// when the applied shader source is modified (Compile button is pressed). 
-	bool UpdatePreviewMaterialShader(
-		const Guid& shaderAssetId,
-		rendering::Renderer& renderer,
-		AssetManager& assetManager,
-		MaterialEditState& editingState,
-		MaterialPreviewState& previewState);
+//----------------------------------------------------------------
+// Material shader template.
+//----------------------------------------------------------------
+static constexpr char MaterialShaderTemplate[] =
+R"(
+#include "MeshMaterialInterface.hlsli"
+
+void EvaluateVertex(inout MaterialVertex vertex)
+{
+}
+
+float4 EvaluateSurface(SurfaceInput input)
+{
+return float4(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+float GetAlphaCutoff()
+{
+return 0.0f;
+}
+)";
+
+
+bool NewMaterialShader(AssetManager& assetManager);
+
+// Open the shader source file associated with the currently editing material asset.
+// If the shader source is not saved to disk, requires the user to save the editing material asset first.
+bool OpenMaterialShaderSource(AssetManager& assetManager, MaterialEditState& editingState);
+
+bool OpenMaterialShaderWithPath(const std::filesystem::path& path);
+
+bool OnCompileMaterial(AssetManager& assetManager, MaterialEditState& editingState);
 
 }
