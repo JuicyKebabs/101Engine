@@ -114,8 +114,8 @@ public:
 
 private:
 	// Pimpl idiom to hide implementation details from the user of the Renderer class.
-	struct impl;
-	std::unique_ptr<impl> m_pImpl;
+	struct State;
+	std::unique_ptr<State> m_pState;
 };
 
 }

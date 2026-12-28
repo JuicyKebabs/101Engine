@@ -56,6 +56,7 @@ public:
 	void SetCullMode(rendering::CullMode mode);
 	void SetFillMode(rendering::FillMode mode);
 	void SetParameterValue(const std::string& name, const MaterialAssetValue& value);
+	void OverwriteParameterValues(const std::vector<MaterialAssetParameter>& parameters);
 	void SetShaderAsset(const Guid& shaderAssetId);
 
 	ShaderSourceEditMode GetShaderSourceEditMode() const noexcept { return m_shaderSourceEditMode; }

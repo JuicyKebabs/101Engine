@@ -150,6 +150,7 @@ void MaterialEditState::SetParameterValue(const std::string& name, const Materia
 		}
 
 		const MaterialAssetParameter candidate{ name, value };
+
 		if (parameter == candidate)
 		{
 			return;
@@ -163,6 +164,22 @@ void MaterialEditState::SetParameterValue(const std::string& name, const Materia
 		}
 
 		return;
+	}
+}
+
+void MaterialEditState::OverwriteParameterValues(const std::vector<MaterialAssetParameter>& parameters)
+{
+	if (!m_editingAssetState)
+	{
+		return;
+	}
+
+	m_editingAssetState->parameters.clear();
+	m_editingAssetState->parameters.reserve(parameters.size());
+
+	for (const auto& param : parameters)
+	{
+		m_editingAssetState->parameters.push_back(param);
 	}
 }
 
