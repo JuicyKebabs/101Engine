@@ -85,6 +85,7 @@ public:
 	RENDERER_API Result DestroyGeometry(GeometryHandle handle);
 	RENDERER_API Result DestroyTexture(TextureHandle handle);
 	RENDERER_API Result DestroyShader(ShaderHandle handle);
+	RENDERER_API Result DestroyMaterialShader(MaterialShaderHandle handle);
 	RENDERER_API Result DestroyPipeline(PipelineHandle handle);
 	RENDERER_API Result DestroyMaterial(MaterialHandle handle);
 
@@ -106,14 +107,15 @@ public:
 	// Query accepted local Bounds and matching Content revision as an owned value.
 	// Destroy-requested registrations reject new queries; upload readiness is unrelated.
 	RENDERER_API Result GetGeometryData(GeometryHandle handle, GeometryData& output) const;
+	RENDERER_API Result GetMaterialDesc(MaterialHandle handle, ShaderMaterialDesc& output) const;
 
 	// Query APIs for resources
 	RENDERER_API Result GetShaderMetadata(ShaderHandle handle,ShaderMetadata& output) const;
 
 private:
 	// Pimpl idiom to hide implementation details from the user of the Renderer class.
-	struct impl;
-	std::unique_ptr<impl> m_pImpl;
+	struct State;
+	std::unique_ptr<State> m_pState;
 };
 
 }

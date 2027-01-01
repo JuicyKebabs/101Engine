@@ -199,8 +199,15 @@ bool SkinnedMeshRenderer::SetMeshAsset(const Guid& assetId)
 		return false;
 	}
 
-	SceneAssetAcquisition acquisition(assetManager, *scene);
-	const SkinnedModelView model = assetManager.GetSkinnedModel(*scene, assetId);
+	const auto handle = assetManager.LoadAsset(assetId).GetHandle<ModelAssetHandle>();
+	const auto* content = handle ? assetManager.FindAssetContent(*handle) : nullptr;
+
+	if (!content)
+	{
+		return false;
+	}
+
+	const auto& model = *content;
 
 	// Build bind pose for given model.
 	std::vector<Matrix4x4> bindPose;
@@ -260,8 +267,6 @@ bool SkinnedMeshRenderer::SetMeshAsset(const Guid& assetId)
 		DBG("SkinnedMeshRenderer: Model has no skinned placements.");
 		return false;
 	}
-
-	acquisition.Commit();
 
 	// Release the previous submeshes and their resources from the renderer.
 	ReleaseSubmeshes();

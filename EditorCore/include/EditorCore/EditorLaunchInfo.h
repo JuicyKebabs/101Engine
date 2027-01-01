@@ -1,7 +1,7 @@
 #pragma once
 
 #include "imgui.h"
-#include "EditorCore/EditorTheme.h"
+#include "EditorCore/UI/EditorTheme.h"
 
 #include <string>
 #include <cstdint>

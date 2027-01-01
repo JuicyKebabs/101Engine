@@ -70,7 +70,7 @@ struct UploadWork
 // Private implementation details of the Renderer class.
 // Declarated in cpp file for hiding from the public header.
 //-----------------------------------------------------------
-struct Renderer::impl
+struct Renderer::State
 {
 	//-------------------------------------------------------
 	// Implementation details of the Renderer class go here.
@@ -165,7 +165,7 @@ struct Renderer::impl
 		graph::RenderGraph& graph);
 };
 
-Renderer::Renderer() : m_pImpl(std::make_unique<impl>())
+Renderer::Renderer() : m_pState(std::make_unique<State>())
 {
 	OutputDebugStringW(L"[101Renderer] Renderer constructed.\n");
 }
@@ -179,7 +179,7 @@ Renderer::~Renderer()
 Result Renderer::Initialize(const RendererConfiguration& configuration)
 {
 	// Avoiding reinitialization
-	if (m_pImpl->initialized)
+	if (m_pState->initialized)
 	{
 		return Result{false, "Renderer is already initialized."};
 	}
@@ -195,7 +195,7 @@ Result Renderer::Initialize(const RendererConfiguration& configuration)
 	}
 
 	// Initialize the backend with the provided configuration.
-	const Result result = m_pImpl->backend.Initialize(configuration);
+	const Result result = m_pState->backend.Initialize(configuration);
 
 	if (!result.IsSuccess())
 	{
@@ -203,40 +203,40 @@ Result Renderer::Initialize(const RendererConfiguration& configuration)
 	}
 
 	// Send the owner ID to each resource registry for tracking ownership.
-	m_pImpl->drawResources.emplace(ownerId, std::move(bytecodeProvider));
-	m_pImpl->sceneDepth.emplace();
-	m_pImpl->sceneOutputResources.emplace();
-	m_pImpl->resourceOwnerId = ownerId;
-	m_pImpl->initialized = true;
+	m_pState->drawResources.emplace(ownerId, std::move(bytecodeProvider));
+	m_pState->sceneDepth.emplace();
+	m_pState->sceneOutputResources.emplace();
+	m_pState->resourceOwnerId = ownerId;
+	m_pState->initialized = true;
 
 	// Do not expose a usable Renderer that cannot display missing project data.
 	// All provisional resident registrations are released by Finalize on failure.
-	Result residentResult = m_pImpl->drawResources->InitializeFallbacks();
+	Result residentResult = m_pState->drawResources->InitializeFallbacks();
 
 	if (residentResult.IsSuccess())
 	{
 		// Register the fallback geometry and texture for upload to the GPU.
 		GeometryUploadTarget geometryTarget;
-		geometryTarget.handle = m_pImpl->drawResources->fallbackGeometry;
-		geometryTarget.content = m_pImpl->drawResources->FindContent(geometryTarget.handle);
+		geometryTarget.handle = m_pState->drawResources->fallbackGeometry;
+		geometryTarget.content = m_pState->drawResources->FindContent(geometryTarget.handle);
 
 		TextureUploadTarget textureTarget;
-		textureTarget.handle = m_pImpl->drawResources->fallbackTexture;
-		textureTarget.content = m_pImpl->drawResources->FindContent(textureTarget.handle);
+		textureTarget.handle = m_pState->drawResources->fallbackTexture;
+		textureTarget.content = m_pState->drawResources->FindContent(textureTarget.handle);
 
-		residentResult = m_pImpl->UploadSelectedResources(std::span(&geometryTarget, 1), std::span(&textureTarget, 1));
+		residentResult = m_pState->UploadSelectedResources(std::span(&geometryTarget, 1), std::span(&textureTarget, 1));
 	}
 
 	if (residentResult.IsSuccess())
 	{
 		// Initialize the SceneOutputResources, which manages GPU resources for output rendering.
-		residentResult = m_pImpl->sceneOutputResources->Initialize(m_pImpl->backend, *m_pImpl->drawResources);
+		residentResult = m_pState->sceneOutputResources->Initialize(m_pState->backend, *m_pState->drawResources);
 	}
 
 	if (!residentResult.IsSuccess())
 	{
 		// Finalize the Renderer when initialization fails, and return the failure result.
-		residentResult = m_pImpl->ObserveFailure(std::move(residentResult));
+		residentResult = m_pState->ObserveFailure(std::move(residentResult));
 		Finalize();
 		return residentResult;
 	}
@@ -246,7 +246,7 @@ Result Renderer::Initialize(const RendererConfiguration& configuration)
 
 void Renderer::Finalize()
 {
-	if (m_pImpl->isRendering)
+	if (m_pState->isRendering)
 	{
 		OutputDebugStringA("[101Renderer] Finalize rejected during Render.\n");
 		return;
@@ -254,35 +254,35 @@ void Renderer::Finalize()
 
 	// Existing fatal policy: do not normally free a possibly executing GPU resource graph.
 	// Unknown completion cannot be repaired by pretending EndFrameResources succeeded; Finalize terminates here.
-	if (m_pImpl->stoppedFailure == FailureKind::GpuCompletionUnknown)
+	if (m_pState->stoppedFailure == FailureKind::GpuCompletionUnknown)
 	{
 		std::terminate();
 	}
 
-	if (!m_pImpl->initialized)
+	if (!m_pState->initialized)
 	{
 		return;
 	}
 
 	// Discard unsubmitted uploads and confirm all submitted GPU work
 	// before releasing registry-owned destination resources.
-	m_pImpl->submittedFrame.reset();
-	m_pImpl->backend.Finalize();
+	m_pState->submittedFrame.reset();
+	m_pState->backend.Finalize();
 	
-	m_pImpl->drawResources.reset();
-	m_pImpl->sceneDepth.reset();
-	m_pImpl->sceneOutputResources.reset();
+	m_pState->drawResources.reset();
+	m_pState->sceneDepth.reset();
+	m_pState->sceneOutputResources.reset();
 
-	m_pImpl->resourceOwnerId = InvalidResourceOwnerId;
-	m_pImpl->stoppedFailure = FailureKind::General;
-	m_pImpl->initialized = false;
+	m_pState->resourceOwnerId = InvalidResourceOwnerId;
+	m_pState->stoppedFailure = FailureKind::General;
+	m_pState->initialized = false;
 
 	OutputDebugStringW(L"[101Renderer] Renderer finalized.\n");
 }
 
 WindowOutputCreationResult Renderer::CreateWindowOutput(const Win32WindowOutputDesc& outputDesc)
 {
-	Result available = m_pImpl->CheckPublicCall();
+	Result available = m_pState->CheckPublicCall();
 
 	if (!available.IsSuccess())
 	{
@@ -290,12 +290,12 @@ WindowOutputCreationResult Renderer::CreateWindowOutput(const Win32WindowOutputD
 	}
 
 	// Create the window output using the backend and return the result.
-	return m_pImpl->backend.CreateWindowOutput(outputDesc);
+	return m_pState->backend.CreateWindowOutput(outputDesc);
 }
 
 Result Renderer::SubmitFrameRenderData(FrameRenderData&& frame)
 {
-	auto& state = *m_pImpl;
+	auto& state = *m_pState;
 	Result result = state.CheckPublicCall();
 
 	if (!result.IsSuccess())
@@ -367,7 +367,7 @@ Result Renderer::SubmitFrameRenderData(FrameRenderData&& frame)
 // After that scope ends, EndFrameResources and registry collection may safely release completed storage.
 RenderResult Renderer::Render()
 {
-	auto& state = *m_pImpl;
+	auto& state = *m_pState;
 	Result result = state.CheckPublicCall();
 
 	if (!result.IsSuccess())
@@ -483,7 +483,7 @@ RenderResult Renderer::Render()
 	return rendered;
 }
 
-Result Renderer::impl::ProcessSubmittedFrame(FrameRenderData&& frame, std::vector<DrawDiagnostic>& diagnostics, std::size_t& drawn)
+Result Renderer::State::ProcessSubmittedFrame(FrameRenderData&& frame, std::vector<DrawDiagnostic>& diagnostics, std::size_t& drawn)
 {
 	//----------------------------------------------------------------------------------------------
 	// 1. Cut down unusable outputs.
@@ -723,7 +723,7 @@ Result Renderer::impl::ProcessSubmittedFrame(FrameRenderData&& frame, std::vecto
 	return {};
 }
 
-Result Renderer::impl::UploadSelectedResources(
+Result Renderer::State::UploadSelectedResources(
 	std::span<const GeometryUploadTarget> geometries,
 	std::span<const TextureUploadTarget> textures)
 {
@@ -1013,7 +1013,7 @@ Result Renderer::impl::UploadSelectedResources(
 // Called after temporary CPU borrows have ended, or between public updates outside Render.
 // A pending Submit is only a value owner and does not itself retain old Content revisions.
 // Both upload and draw batches have completed before this boundary.
-Result Renderer::impl::CollectDestroyedResources()
+Result Renderer::State::CollectDestroyedResources()
 {
 	if (stoppedFailure != FailureKind::General || backend.HasPendingFrameResources())
 	{
@@ -1025,7 +1025,7 @@ Result Renderer::impl::CollectDestroyedResources()
 	return {};
 }
 
-Result Renderer::impl::AddReadbackPasses(
+Result Renderer::State::AddReadbackPasses(
 	ReadbackTiming timing,
 	const std::vector<PlannedPass>& passes,
 	graph::FrameResourceBindings& bindings,
@@ -1178,26 +1178,26 @@ template <class F> auto ResourceCall(F&& function) -> decltype(function())
 
 ResourceRegistrationResult<GeometryHandle> Renderer::RegisterGeometry(const GeometryDesc& desc)
 {
-	Result available = m_pImpl->CheckPublicCall();
+	Result available = m_pState->CheckPublicCall();
 
 	if (!available.IsSuccess())
 	{
 		return { std::move(available),{} };
 	}
 
-	return m_pImpl->drawResources->Register(desc);
+	return m_pState->drawResources->Register(desc);
 }
 
 ResourceRegistrationResult<TextureHandle> Renderer::RegisterTexture(const TextureDesc& desc)
 {
-	Result available = m_pImpl->CheckPublicCall();
+	Result available = m_pState->CheckPublicCall();
 
 	if (!available.IsSuccess())
 	{
 		return { std::move(available),{} };
 	}
 
-	return m_pImpl->drawResources->Register(desc);
+	return m_pState->drawResources->Register(desc);
 }
 
 ResourceRegistrationResult<ShaderHandle> Renderer::RegisterShader(const ShaderDesc& desc)
@@ -1205,14 +1205,14 @@ ResourceRegistrationResult<ShaderHandle> Renderer::RegisterShader(const ShaderDe
 	return ResourceCall(
 		[&]() -> ResourceRegistrationResult<ShaderHandle>
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return {result, {}};
 			}
 
-			return m_pImpl->drawResources->Register(desc);
+			return m_pState->drawResources->Register(desc);
 		});
 }
 
@@ -1221,14 +1221,14 @@ ResourceRegistrationResult<PipelineHandle> Renderer::RegisterPipeline(const Pipe
 	return ResourceCall(
 		[&]() -> ResourceRegistrationResult<PipelineHandle>
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return {result, {}};
 			}
 
-			return m_pImpl->drawResources->Register(desc);
+			return m_pState->drawResources->Register(desc);
 		});
 }
 
@@ -1236,14 +1236,14 @@ ResourceRegistrationResult<MaterialShaderHandle> Renderer::RegisterMaterialShade
 {
 	return ResourceCall([&]() -> ResourceRegistrationResult<MaterialShaderHandle>
 	{
-		const Result available = m_pImpl->CheckPublicCall();
+		const Result available = m_pState->CheckPublicCall();
 
 		if (!available.IsSuccess())
 		{
 			return {available, {}};
 		}
 
-		return m_pImpl->drawResources->Register(desc);
+		return m_pState->drawResources->Register(desc);
 	});
 }
 
@@ -1251,14 +1251,14 @@ ResourceRegistrationResult<VertexFactoryHandle> Renderer::RegisterVertexFactory(
 {
 	return ResourceCall([&]() -> ResourceRegistrationResult<VertexFactoryHandle>
 	{
-		const Result available = m_pImpl->CheckPublicCall();
+		const Result available = m_pState->CheckPublicCall();
 
 		if (!available.IsSuccess())
 		{
 			return {available, {}};
 		}
 
-		return m_pImpl->drawResources->Register(desc);
+		return m_pState->drawResources->Register(desc);
 	});
 }
 
@@ -1266,14 +1266,14 @@ ResourceRegistrationResult<PassShaderHandle> Renderer::RegisterPassShader(const 
 {
 	return ResourceCall([&]() -> ResourceRegistrationResult<PassShaderHandle>
 	{
-		const Result available = m_pImpl->CheckPublicCall();
+		const Result available = m_pState->CheckPublicCall();
 
 		if (!available.IsSuccess())
 		{
 			return {available, {}};
 		}
 
-		return m_pImpl->drawResources->Register(desc);
+		return m_pState->drawResources->Register(desc);
 	});
 }
 
@@ -1282,14 +1282,14 @@ ResourceRegistrationResult<MaterialHandle> Renderer::RegisterMaterial(const Mate
 	return ResourceCall(
 		[&]() -> ResourceRegistrationResult<MaterialHandle>
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return {result, {}};
 			}
 
-			return m_pImpl->drawResources->Register(desc);
+			return m_pState->drawResources->Register(desc);
 		});
 }
 
@@ -1298,14 +1298,14 @@ ResourceRegistrationResult<MaterialHandle> Renderer::RegisterMaterial(const Shad
 	return ResourceCall(
 		[&]() -> ResourceRegistrationResult<MaterialHandle>
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return {result, {}};
 			}
 
-			return m_pImpl->drawResources->Register(desc);
+			return m_pState->drawResources->Register(desc);
 		});
 }
 
@@ -1317,14 +1317,14 @@ Result Renderer::UpdateGeometry(GeometryHandle handle, const GeometryDesc& desc)
 	return ResourceCall(
 		[&]()
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			return m_pImpl->drawResources->Update(handle, desc);
+			return m_pState->drawResources->Update(handle, desc);
 		});
 }
 
@@ -1335,14 +1335,14 @@ Result Renderer::UpdateTexture(TextureHandle handle, const TextureDesc& desc)
 	return ResourceCall(
 		[&]()
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			return m_pImpl->drawResources->Update(handle, desc);
+			return m_pState->drawResources->Update(handle, desc);
 		});
 }
 
@@ -1352,14 +1352,14 @@ Result Renderer::UpdateMaterial(MaterialHandle handle, const MaterialDesc& desc)
 	return ResourceCall(
 		[&]()
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			return m_pImpl->drawResources->UpdateMaterial(handle, desc);
+			return m_pState->drawResources->UpdateMaterial(handle, desc);
 		});
 }
 
@@ -1368,14 +1368,14 @@ Result Renderer::UpdateMaterial(MaterialHandle handle, const ShaderMaterialDesc&
 	return ResourceCall(
 		[&]()
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			return m_pImpl->drawResources->UpdateMaterial(handle, desc);
+			return m_pState->drawResources->UpdateMaterial(handle, desc);
 		});
 }
 
@@ -1387,7 +1387,7 @@ ResourceRegistrationResult<BufferHandle> Renderer::CreateStructuredBuffer(const 
 		[&]()
 		{
 			ResourceRegistrationResult<BufferHandle> created;
-			created.result = m_pImpl->CheckPublicCall();
+			created.result = m_pState->CheckPublicCall();
 
 			if (!created.result.IsSuccess())
 			{
@@ -1395,8 +1395,8 @@ ResourceRegistrationResult<BufferHandle> Renderer::CreateStructuredBuffer(const 
 			}
 
 			// Create the structured buffer using the backend and return the result.
-			created = m_pImpl->drawResources->CreateStructuredBuffer(m_pImpl->backend, desc);
-			created.result = m_pImpl->ObserveFailure(std::move(created.result));
+			created = m_pState->drawResources->CreateStructuredBuffer(m_pState->backend, desc);
+			created.result = m_pState->ObserveFailure(std::move(created.result));
 
 			return created;
 		}
@@ -1410,15 +1410,15 @@ Result Renderer::UpdateStructuredBuffer(BufferHandle handle, std::span<const std
 	return ResourceCall(
 		[&]()
 		{
-			Result available = m_pImpl->CheckBufferMutation();
+			Result available = m_pState->CheckBufferMutation();
 
 			if (!available.IsSuccess())
 			{
 				return available;
 			}
 
-			Result updated = m_pImpl->drawResources->UpdateStructuredBuffer(m_pImpl->backend, handle, data);
-			return m_pImpl->ObserveFailure(std::move(updated));
+			Result updated = m_pState->drawResources->UpdateStructuredBuffer(m_pState->backend, handle, data);
+			return m_pState->ObserveFailure(std::move(updated));
 		});
 }
 
@@ -1426,26 +1426,55 @@ Result Renderer::DestroyStructuredBuffer(BufferHandle handle)
 {
 	// Checking for buffer mutation to avoid destroying
 	// a buffer while it is still in use by the GPU.
-	Result available = m_pImpl->CheckBufferMutation();
+	Result available = m_pState->CheckBufferMutation();
 
 	if (!available.IsSuccess())
 	{
 		return available;
 	}
 
-	return m_pImpl->drawResources->Destroy(handle);
+	return m_pState->drawResources->Destroy(handle);
 }
 
 Result Renderer::GetGeometryData(GeometryHandle handle, GeometryData& output) const
 {
-	Result available = m_pImpl->CheckPublicCall();
+	Result available = m_pState->CheckPublicCall();
 
 	if (!available.IsSuccess())
 	{
 		return available;
 	}
 
-	return m_pImpl->drawResources->GetGeometryData(handle, output);
+	return m_pState->drawResources->GetGeometryData(handle, output);
+}
+
+Result Renderer::GetMaterialDesc(MaterialHandle handle, ShaderMaterialDesc& output) const
+{
+	return ResourceCall(
+		[&]() -> Result
+		{
+			auto result = m_pState->CheckPublicCall();
+			
+			if (!result.IsSuccess())
+			{
+				return result;
+			}
+
+			const auto* material = m_pState->drawResources->FindContent(handle);
+
+			if (!material)
+			{
+				return { false, "Material target unavailable" };
+			}
+
+			ShaderMaterialDesc copy;
+			copy.shader = material->shader;
+			copy.renderSettings = material->renderSettings;
+			copy.parameters = material->desc.parameters;
+			output = std::move(copy);
+
+			return {};
+		});
 }
 
 Result Renderer::GetShaderMetadata(ShaderHandle handle, ShaderMetadata& output) const
@@ -1453,14 +1482,14 @@ Result Renderer::GetShaderMetadata(ShaderHandle handle, ShaderMetadata& output) 
 	return ResourceCall(
 		[&]() -> Result
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			const auto* shader = m_pImpl->drawResources->FindContent(handle);
+			const auto* shader = m_pState->drawResources->FindContent(handle);
 
 			if (!shader)
 			{
@@ -1476,14 +1505,14 @@ Result Renderer::GetShaderMetadata(ShaderHandle handle, ShaderMetadata& output) 
 
 Result Renderer::DestroyGeometry(GeometryHandle handle)
 {
-	Result available = m_pImpl->CheckPublicCall();
+	Result available = m_pState->CheckPublicCall();
 
 	if (!available.IsSuccess())
 	{
 		return available;
 	}
 
-	const auto result = m_pImpl->drawResources->Destroy(handle);
+	const auto result = m_pState->drawResources->Destroy(handle);
 
 	if (!result.IsSuccess())
 	{
@@ -1495,14 +1524,14 @@ Result Renderer::DestroyGeometry(GeometryHandle handle)
 
 Result Renderer::DestroyTexture(TextureHandle handle)
 {
-	Result available = m_pImpl->CheckPublicCall();
+	Result available = m_pState->CheckPublicCall();
 
 	if (!available.IsSuccess())
 	{
 		return available;
 	}
 
-	const auto result = m_pImpl->drawResources->Destroy(handle);
+	const auto result = m_pState->drawResources->Destroy(handle);
 
 	if (!result.IsSuccess())
 	{
@@ -1517,14 +1546,30 @@ Result Renderer::DestroyShader(ShaderHandle handle)
 	return ResourceCall(
 		[&]()
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			return m_pImpl->drawResources->Destroy(handle);
+			return m_pState->drawResources->Destroy(handle);
+		});
+}
+
+Result Renderer::DestroyMaterialShader(MaterialShaderHandle handle)
+{
+	return ResourceCall(
+		[&]()
+		{
+			auto result = m_pState->CheckPublicCall();
+
+			if (!result.IsSuccess())
+			{
+				return result;
+			}
+
+			return m_pState->drawResources->Destroy(handle);
 		});
 }
 
@@ -1533,14 +1578,14 @@ Result Renderer::DestroyPipeline(PipelineHandle handle)
 	return ResourceCall(
 		[&]()
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			return m_pImpl->drawResources->Destroy(handle);
+			return m_pState->drawResources->Destroy(handle);
 		});
 }
 
@@ -1549,14 +1594,14 @@ Result Renderer::DestroyMaterial(MaterialHandle handle)
 	return ResourceCall(
 		[&]()
 		{
-			auto result = m_pImpl->CheckPublicCall();
+			auto result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			return m_pImpl->drawResources->Destroy(handle);
+			return m_pState->drawResources->Destroy(handle);
 		});
 }
 
@@ -1568,15 +1613,15 @@ ResourceRegistrationResult<RenderTargetTextureHandle> Renderer::CreateRenderTarg
 		[&]()
 		{
 			ResourceRegistrationResult<RenderTargetTextureHandle> created;
-			created.result = m_pImpl->CheckPublicCall();
+			created.result = m_pState->CheckPublicCall();
 
 			if (!created.result.IsSuccess())
 			{
 				return created;
 			}
 
-			created = m_pImpl->drawResources->CreateRenderTargetTexture(m_pImpl->backend.GetNativeDevice(), description);
-			created.result = m_pImpl->ObserveFailure(std::move(created.result));
+			created = m_pState->drawResources->CreateRenderTargetTexture(m_pState->backend.GetNativeDevice(), description);
+			created.result = m_pState->ObserveFailure(std::move(created.result));
 			return created;
 		});
 }
@@ -1589,14 +1634,14 @@ Result Renderer::ResizeRenderTargetTexture(RenderTargetTextureHandle handle, std
 	return ResourceCall(
 		[&]()
 		{
-			Result result = m_pImpl->CheckPublicCall();
+			Result result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			if (!m_pImpl->drawResources->FindContent(handle))
+			if (!m_pState->drawResources->FindContent(handle))
 			{
 				return detail::Fail("ResizeRenderTargetTexture: invalid output.");
 			}
@@ -1606,15 +1651,15 @@ Result Renderer::ResizeRenderTargetTexture(RenderTargetTextureHandle handle, std
 				return detail::Fail("ResizeRenderTargetTexture: zero dimensions are invalid.");
 			}
 
-			result = m_pImpl->ObserveFailure(m_pImpl->backend.WaitIdle());
+			result = m_pState->ObserveFailure(m_pState->backend.WaitIdle());
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			result = m_pImpl->drawResources->ResizeRenderTargetTexture(m_pImpl->backend.GetNativeDevice(), handle, width, height);
-			return m_pImpl->ObserveFailure(std::move(result));
+			result = m_pState->drawResources->ResizeRenderTargetTexture(m_pState->backend.GetNativeDevice(), handle, width, height);
+			return m_pState->ObserveFailure(std::move(result));
 		});
 }
 
@@ -1622,28 +1667,28 @@ Result Renderer::ResizeRenderTargetTexture(RenderTargetTextureHandle handle, std
 // The owner still retains physical contents until the submitted write/read Fence is complete.
 Result Renderer::DestroyRenderTargetTexture(RenderTargetTextureHandle handle)
 {
-	Result result = m_pImpl->CheckPublicCall();
+	Result result = m_pState->CheckPublicCall();
 
 	if (!result.IsSuccess())
 	{
 		return result;
 	}
 
-	return m_pImpl->drawResources->Destroy(handle);
+	return m_pState->drawResources->Destroy(handle);
 }
 
 // Return metadata by value without exposing borrowed native descriptors or owner pointers.
 // A failed query preserves the caller's output variable.
 Result Renderer::GetRenderTargetTextureInfo(RenderTargetTextureHandle handle, RenderTargetTextureInfo& output) const
 {
-	Result result = m_pImpl->CheckPublicCall();
+	Result result = m_pState->CheckPublicCall();
 
 	if (!result.IsSuccess())
 	{
 		return result;
 	}
 
-	return m_pImpl->drawResources->QueryRenderTargetTextureInfo(handle, output);
+	return m_pState->drawResources->QueryRenderTargetTextureInfo(handle, output);
 }
 
 ReadbackRequestResult Renderer::RequestTextureReadback(const TextureReadbackDesc& desc)
@@ -1651,7 +1696,7 @@ ReadbackRequestResult Renderer::RequestTextureReadback(const TextureReadbackDesc
 	return ResourceCall(
 		[&]() -> ReadbackRequestResult
 		{
-			auto& state = *m_pImpl;
+			auto& state = *m_pState;
 
 			ReadbackRequestResult result;
 			result.status = state.CheckPublicCall();
@@ -1667,7 +1712,7 @@ ReadbackRequestResult Renderer::RequestTextureReadback(const TextureReadbackDesc
 
 ReadbackPollResult Renderer::TryTakeTextureReadback(ReadbackHandle handle, TextureReadbackData& output)
 {
-	auto& state = *m_pImpl;
+	auto& state = *m_pState;
 	Result available = state.CheckPublicCall();
 
 	if (!available.IsSuccess())
@@ -1683,7 +1728,7 @@ ReadbackPollResult Renderer::TryTakeTextureReadback(ReadbackHandle handle, Textu
 
 Result Renderer::ReleaseTextureReadback(ReadbackHandle handle)
 {
-	auto& state = *m_pImpl;
+	auto& state = *m_pState;
 	Result available = state.CheckPublicCall();
 
 	if (!available.IsSuccess())
@@ -1703,14 +1748,14 @@ Result Renderer::ResizeWindowOutput(WindowOutputHandle handle, std::uint32_t wid
 	return ResourceCall(
 		[&]()
 		{
-			Result result = m_pImpl->CheckPublicCall();
+			Result result = m_pState->CheckPublicCall();
 
 			if (!result.IsSuccess())
 			{
 				return result;
 			}
 
-			result = m_pImpl->ObserveFailure(m_pImpl->backend.ResizeWindowOutput(handle, width, height));
+			result = m_pState->ObserveFailure(m_pState->backend.ResizeWindowOutput(handle, width, height));
 
 			if (!result.IsSuccess())
 			{
@@ -1718,7 +1763,7 @@ Result Renderer::ResizeWindowOutput(WindowOutputHandle handle, std::uint32_t wid
 			}
 
 			// WaitIdle succeeded; no Graph borrows the old Window Depth.
-			m_pImpl->sceneDepth.emplace();
+			m_pState->sceneDepth.emplace();
 			return result;
 		});
 }

@@ -9,10 +9,27 @@
 #include "Engine/Scene/ComponentRegistry.h"
 #include "Engine/Scene/SceneBase.h"
 #include "Engine/Scene/SceneManager.h"
+#include "Engine/Resource/AssetManager.h"
+#include "Engine/Resource/MetaFile.h"
+#include <fstream>
+#include <functional>
 #include <filesystem>
 #include <iostream>
 #include <memory>
 #include <string>
+
+struct SceneManagerAssetTestAccess
+{
+	static bool InvalidateClip(AssetManager& assets, AnimationClipAssetHandle handle)
+	{
+		return assets.m_animationClips.Destroy(handle).IsSuccess();
+	}
+
+	static bool IsExplicit(const AssetManager& assets, const Guid& guid)
+	{
+		return assets.m_explicitAssets.contains(guid);
+	}
+};
 
 namespace
 {
@@ -83,6 +100,187 @@ namespace
 		return result;
 	}
 
+	class TransitionClips final : public Behavior
+	{
+	public:
+		AnimationClipSlots clips;
+		std::function<void()> onDestroy;
+
+		void Destroy() override
+		{
+			if (onDestroy)
+			{
+				onDestroy();
+			}
+		}
+	};
+
+	void RegisterTransitionClips()
+	{
+		TypeMetadataBuilder<TransitionClips> builder("TransitionClips");
+		builder.Property("clips", &TransitionClips::clips).Optional();
+		ComponentRegistry::Get().RegisterGameComponent(
+			"TransitionClips", []() -> Component* { return new TransitionClips(); },
+			typeid(TransitionClips), std::make_unique<TypeMetadata>(*builder.Build()));
+	}
+
+	struct ClipDirectory
+	{
+		std::filesystem::path path = std::filesystem::temp_directory_path() /
+			("101Transition-" + GuidGenerator::Generate().ToString());
+
+		ClipDirectory()
+		{
+			std::filesystem::create_directories(path);
+			Write("old.animclip");
+			Write("shared.animclip");
+			Write("next.animclip");
+			std::ofstream(path / "broken.animclip") << "{";
+
+			for (const auto* name : {"old.animclip", "shared.animclip", "next.animclip", "broken.animclip"})
+			{
+				Check(MetaFile::Save((path / name).string(), GuidGenerator::Generate()),
+					"Write transition clip metadata");
+			}
+		}
+
+		void Write(const char* name) const
+		{
+			AnimationClip clip;
+			clip.sourceModelGuid = GuidGenerator::Generate();
+			std::ofstream(path / name) << SerializeAnimationClip(clip);
+		}
+
+		~ClipDirectory()
+		{
+			std::error_code error;
+			std::filesystem::remove_all(path, error);
+		}
+	};
+
+	TransitionClips* AddClips(SceneBase& scene, const Guid& first, const Guid& second)
+	{
+		auto actor = ActorFactory::CreateEmptyActor(Actor::InitDesc(true, TAG_NONE, "Clips"));
+		auto* component = actor->AddComponent<TransitionClips>();
+		component->clips.slots.push_back({"first", first});
+		component->clips.slots.push_back({"second", second});
+		scene.AddRootActor(std::move(actor));
+		return component;
+	}
+
+	enum class TransitionCase { Success, PreloadFailure, CleanupFailure };
+
+	void TestAssetTransition(TransitionCase scenario)
+	{
+		ClipDirectory files;
+		AssetManager assets;
+		EngineContext context;
+		context.pAssetManager = &assets;
+		int finalizations = 0;
+		SceneManager manager;
+
+		if (!assets.Initialize(files.path.string(), nullptr, nullptr))
+		{
+			Check(false, "Initialize transition catalog");
+			return;
+		}
+
+		const auto* oldEntry = assets.GetAssetEntryByPath("old.animclip");
+		const auto* sharedEntry = assets.GetAssetEntryByPath("shared.animclip");
+		const auto* nextEntry = assets.GetAssetEntryByPath("next.animclip");
+		const auto* brokenEntry = assets.GetAssetEntryByPath("broken.animclip");
+
+		if (!oldEntry || !sharedEntry || !nextEntry || !brokenEntry)
+		{
+			Check(false, "Catalog contains all transition clips");
+			return;
+		}
+
+		const Guid oldId = oldEntry->guid;
+		const Guid sharedId = sharedEntry->guid;
+		const Guid nextId = nextEntry->guid;
+		const Guid brokenId = brokenEntry->guid;
+		auto source = MakeScene(context, "SourceCamera");
+		auto target = MakeScene(context, "TargetCamera");
+		auto* sourceClips = AddClips(*source.scene, oldId, sharedId);
+		AddClips(*target.scene, nextId,
+			scenario == TransitionCase::PreloadFailure ? brokenId : sharedId);
+		auto* sourceScene = source.scene.get();
+		auto* targetScene = target.scene.get();
+		manager.RegisterScene("Source", std::move(source.scene));
+		manager.RegisterScene("Target", std::move(target.scene));
+		manager.SetInitialScene("Source");
+		manager.Initialize(context);
+
+		const auto oldHandle = assets.FindLoadedAsset<AnimationClipAssetHandle>(oldId);
+		const auto sharedHandle = assets.FindLoadedAsset<AnimationClipAssetHandle>(sharedId);
+
+		if (!oldHandle || !sharedHandle || assets.IsLoaded(nextId))
+		{
+			Check(false, "Initial scene loads only its own clips");
+			manager.Finalize();
+			return;
+		}
+
+		sourceClips->onDestroy = [&]
+		{
+			++finalizations;
+			Check(assets.FindAssetContent(*oldHandle) && assets.IsLoaded(nextId),
+				"Old and new clips coexist during source teardown");
+
+			if (scenario == TransitionCase::CleanupFailure)
+			{
+				// Leave a stale handle in the GUID index so registry destruction fails.
+				Check(SceneManagerAssetTestAccess::InvalidateClip(assets, *oldHandle),
+					"Invalidate the old registry slot before cleanup");
+			}
+		};
+
+		Check(manager.ReserveChangeScene("Target"), "Reserve target scene");
+		manager.Update(0.0f);
+
+		if (scenario == TransitionCase::PreloadFailure)
+		{
+			Check(manager.GetCurrentScene() == sourceScene &&
+				manager.GetCurrentSceneName() == "Source" && finalizations == 0,
+				"Malformed clip cancels the transition before source teardown");
+			Check(assets.FindAssetContent(*oldHandle) && assets.FindAssetContent(*sharedHandle) &&
+				assets.IsLoaded(nextId) && !assets.IsLoaded(brokenId),
+				"Failed preload preserves source handles and caches the successful partial load");
+			files.Write("broken.animclip");
+			manager.Update(0.0f);
+			Check(manager.GetCurrentScene() == sourceScene && finalizations == 0,
+				"Repairing the clip does not retry a cancelled reservation");
+		}
+		else
+		{
+			Check(manager.GetCurrentScene() == targetScene && manager.GetCurrentSceneName() == "Target" &&
+				manager.GetCameraInfo() == target.cameraInfo && finalizations == 1,
+				"Target is published and source is finalized exactly once");
+			Check(assets.IsLoaded(nextId) &&
+				assets.FindLoadedAsset<AnimationClipAssetHandle>(sharedId) == sharedHandle &&
+				assets.FindAssetContent(*sharedHandle),
+				"Target retains the shared clip and loads its own clip");
+
+			if (scenario == TransitionCase::CleanupFailure)
+			{
+				Check(assets.IsLoaded(oldId) && !assets.FindAssetContent(*oldHandle) &&
+					!SceneManagerAssetTestAccess::IsExplicit(assets, oldId),
+					"Failed cleanup leaves the rejected entry after the retention set changes");
+				manager.Update(0.0f);
+				Check(manager.GetCurrentScene() == targetScene && finalizations == 1,
+					"Cleanup failure keeps the target active on the next update");
+			}
+			else
+			{
+				Check(!assets.IsLoaded(oldId) && !assets.FindAssetContent(*oldHandle),
+					"Successful replacement removes the source-only clip and invalidates its handle");
+			}
+		}
+
+		manager.Finalize();
+	}
+
 	void TestCandidateFailureAndTeardownReservationIsolation()
 	{
 		EngineContext context;
@@ -142,6 +340,10 @@ int main()
 {
 	RegisterRedirectComponent();
 	TestCandidateFailureAndTeardownReservationIsolation();
+	RegisterTransitionClips();
+	TestAssetTransition(TransitionCase::Success);
+	TestAssetTransition(TransitionCase::PreloadFailure);
+	TestAssetTransition(TransitionCase::CleanupFailure);
 	ComponentRegistry::Get().UnregisterAllGameComponents();
 	return failures ? 1 : 0;
 }

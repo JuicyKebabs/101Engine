@@ -50,25 +50,33 @@ AssetPrepareResult MeshRenderer::PrepareMeshAssetState(const Guid& assetId, Prep
 		return AssetPrepareResult::Failed;
 	}
 
-	// Missing files/individual failed SubMeshes are cached Invalid values.
-	// Holding/copying failure still propagates so Scene preparation can cancel.
-	SceneAssetAcquisition acquisition(*context->pAssetManager, *scene);
-	const auto& geometries = context->pAssetManager->GetGeometryInfos(*scene, assetId);
+	auto& assets = *context->pAssetManager;
+	const auto loaded = assets.LoadAsset(assetId);
+	const auto handle = loaded.GetHandle<ModelAssetHandle>();
+	const auto* model = handle ? assets.FindAssetContent(*handle) : nullptr;
 
-	prepared.assetId = assetId;
-	prepared.templates.reserve(geometries.size());
-
-	for (const GeometryInfo& geometry : geometries)
+	if (loaded.result.failureKind != rendering::FailureKind::General)
 	{
-		prepared.templates.push_back(
-			PrepareSubmeshRenderTemplate(
-				*context,
-				*scene,
-				geometry,
-				GetRenderSpace() == RenderSpace::Screen));
+		return AssetPrepareResult::Failed;
 	}
 
-	acquisition.Commit();
+	prepared.assetId = assetId;
+
+	if (model)
+	{
+		prepared.templates.reserve(model->placements.size());
+
+		for (const GeometryInfo& geometry : model->placements)
+		{
+			prepared.templates.push_back(PrepareSubmeshRenderTemplate(
+				*context, geometry, GetRenderSpace() == RenderSpace::Screen));
+		}
+	}
+	else
+	{
+		prepared.templates.emplace_back();
+	}
+
 	output = std::move(prepared);
 	return AssetPrepareResult::Ready;
 }

@@ -85,6 +85,7 @@ StyleCopReport.xml
 *.meta
 # Asset sidecars are the authoritative GUID identity used by serialized references.
 !/asset/**/*.meta
+!/Editor/Modules/MaterialEditor/assets/DefaultMaterial.hlsl.meta
 *.obj
 *.iobj
 *.pch
@@ -382,6 +383,7 @@ cmake_install.cmake
 
 # Per-user editor state
 /Saved/
+/Editor/Modules/*/saved/imgui.ini
 
 # Editor hot-reload snapshot; regenerated before each restore attempt.
 /asset/scenes/_hotreload_temp.scene

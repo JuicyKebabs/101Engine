@@ -11,7 +11,7 @@
 // The interface for the editor module implementation.
 //-----------------------------------------------------
 
-namespace editor::core
+namespace editor
 {
 
 class IEditorModule

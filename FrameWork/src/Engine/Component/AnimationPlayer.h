@@ -4,6 +4,7 @@
 #include "Engine/Animation/AnimationClipSlots.h"
 #include "Engine/Animation/AnimationPose.h"
 #include "Engine/Core/GUID/Guid.h"
+#include "Engine/Resource/AssetHandle.h"
 
 #include <optional>
 #include <string>
@@ -45,7 +46,7 @@ private:
 
 	struct ClipCursor
 	{
-		AnimationClipHandle clipHandle;
+		AnimationClipAssetHandle clipHandle;
 		std::vector<animation::TrackBinding> bindings;
 		double timeSeconds = 0.0;
 	};

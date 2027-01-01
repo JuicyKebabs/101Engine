@@ -3,6 +3,7 @@
 #include "Engine/Core/Reflection/PropertyMetadata.h"
 #include "Engine/Core/Reflection/ReflectionSerialization.h"
 #include "Engine/Resource/AssetManager.h"
+#include "Engine/Resource/MetaFile.h"
 #include "Engine/Resource/AssetManagerAssetReferenceContext.h"
 #include "Engine/Resource/AssetReference.h"
 #include "nlohmann/json.hpp"
@@ -186,6 +187,10 @@ namespace
 		fs::create_directories(directory);
 		std::ofstream(directory / "texture.png").put('\0');
 		std::ofstream(directory / "mesh.obj").put('\0');
+		Check(MetaFile::Save((directory / "texture.png").string(), GuidGenerator::Generate()),
+			"Write texture fixture metadata");
+		Check(MetaFile::Save((directory / "mesh.obj").string(), GuidGenerator::Generate()),
+			"Write mesh fixture metadata");
 
 		AssetManager manager;
 		manager.Initialize(directory.string(), nullptr, nullptr);

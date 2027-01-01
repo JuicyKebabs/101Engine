@@ -529,3 +529,51 @@ rendering::Result SaveMaterialAsset(const std::filesystem::path& path, const Mat
 		return FileError(path, error.what());
 	}
 }
+
+bool MaterialAssetParameter::operator==(const MaterialAssetParameter& other) const
+{
+	if (name != other.name)
+	{
+		return false;
+	}
+
+	return std::visit([&other](const auto& value)
+	{
+		using Value = std::decay_t<decltype(value)>;
+		const auto* rhs = std::get_if<Value>(&other.defaultValue);
+
+		if (!rhs)
+		{
+			return false;
+		}
+
+		if constexpr (std::is_same_v<Value, rendering::Vector2>)
+		{
+			return value.x == rhs->x && value.y == rhs->y;
+		}
+		else if constexpr (std::is_same_v<Value, rendering::Vector3>)
+		{
+			return value.x == rhs->x && value.y == rhs->y && value.z == rhs->z;
+		}
+		else if constexpr (std::is_same_v<Value, rendering::Vector4>)
+		{
+			return value.x == rhs->x && value.y == rhs->y &&
+				value.z == rhs->z && value.w == rhs->w;
+		}
+		else if constexpr (std::is_same_v<Value, rendering::Matrix4x4>)
+		{
+			for (std::size_t row = 0; row < 4; ++row)
+			{
+				if (!std::equal(std::begin(value.m[row]), std::end(value.m[row]), std::begin(rhs->m[row])))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		else
+		{
+			return value == *rhs;
+		}
+	}, defaultValue);
+}

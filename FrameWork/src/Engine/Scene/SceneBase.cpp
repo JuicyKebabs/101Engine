@@ -1,6 +1,5 @@
 #include "SceneBase.h"
 #include "Engine/ActorImprint/ActorImprintSystem.h"
-#include "Engine/Resource/AssetManager.h"
 #include "Engine/Core/Debug/Debug.h"
 #include "Engine/Component/SpotLightComponent.h"
 #include "Engine/Component/TransformConversion.h"
@@ -30,13 +29,6 @@ SceneBase::~SceneBase()
 	else if (!m_isFinalized)
 	{
 		Finalize();
-	}
-
-	if (!m_deferAssetRelease && m_pEngineContext && m_pEngineContext->pAssetManager)
-	{
-		// Component instances are already destroyed. A copied Handle never
-		// kept these registrations alive; the Scene record did.
-		m_pEngineContext->pAssetManager->ReleaseScene(this);
 	}
 }
 
