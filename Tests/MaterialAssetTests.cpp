@@ -6,6 +6,7 @@
 #include "Engine/Core/GUID/GuidGenerator.h"
 #include "Engine/Graphics/RenderSystem.h"
 #include "Engine/Resource/AssetManager.h"
+#include "Engine/Resource/MetaFile.h"
 #include "Engine/Resource/MaterialAsset.h"
 #include "Engine/Resource/RenderAssetResources.h"
 #include "Engine/Scene/SceneBase.h"
@@ -181,6 +182,11 @@ void VerifySimplePbrSpotLighting(
 		"SimplePBR must reflect the red SpotLight and the green directional light.");
 
 	Check(renderer.DestroyMaterial(material.handle));
+	Check(renderer.DestroyMaterialShader(shader.handle));
+	Check(!renderer.DestroyMaterialShader(shader.handle).IsSuccess(),
+		"Destroying the same material shader twice must fail.");
+	Check(!renderer.RegisterMaterial(materialDescription).result.IsSuccess(),
+		"A destroyed material shader cannot be used for new materials.");
 }
 
 template<class MeshComponent>
@@ -293,7 +299,7 @@ ShaderVariantBytecodeProvider PreparePackagedMaterialReader(
 	const Guid& shaderId, const MaterialShaderDesc& simplePbr)
 {
 	ShaderVariantSources variant;
-	Check(LoadProjectMaterialShader(root, "Moved/Unlit.matshader", shaderId,
+	Check(LoadProjectMaterialShader(root, "Moved/Unlit.hlsl", shaderId,
 		definitions.materialIncludes, variant.material));
 	variant.vertexFactory = definitions.staticMesh;
 	variant.pass = definitions.forward;
@@ -361,8 +367,12 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	Check(fs::create_directory(root), "Could not create test directory.");
 	TestDirectory directory;
 	directory.path = root;
-	fs::copy_file(shaders / "MeshVariants/UnlitMaterial.hlsl", directory.path / "Unlit.matshader");
+	fs::copy_file(shaders / "MeshVariants/UnlitMaterial.hlsl", directory.path / "Unlit.hlsl");
 	fs::copy_file(whiteTexture, directory.path / "White.png");
+	Check(MetaFile::Save((root / "Unlit.hlsl").string(), GuidGenerator::Generate(),
+		MetaFile::WriteMode::CreateNew, "MaterialShader"), "Write shader fixture metadata.");
+	Check(MetaFile::Save((root / "White.png").string(), GuidGenerator::Generate()),
+		"Write texture fixture metadata.");
 
 	const auto materialPath = directory.path / "Red.material";
 	Guid materialId;
@@ -372,7 +382,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	{
 		AssetManager catalog;
 		Check(catalog.Initialize(directory.path.string(), nullptr, nullptr, &error), error.message);
-		const auto* shader = catalog.GetAssetEntryByPath("Unlit.matshader");
+		const auto* shader = catalog.GetAssetEntryByPath("Unlit.hlsl");
 		const auto* texture = catalog.GetAssetEntryByPath("White.png");
 		Check(shader && shader->type == AssetType::MaterialShader, "Expected a Material Shader in the catalog.");
 		Check(texture && texture->type == AssetType::Texture, "Expected a Texture in the catalog.");
@@ -390,6 +400,8 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 		AddParameter(asset, "AlphaCutoff", 0.0f);
 		AddParameter(asset, "BaseTexture", textureId);
 		Check(SaveMaterialAsset(materialPath, asset));
+		Check(MetaFile::Save(materialPath.string(), GuidGenerator::Generate()),
+			"Write material fixture metadata.");
 		Check(catalog.Refresh(&error), error.message);
 		const auto* material = catalog.GetAssetEntryByPath("Red.material");
 		Check(material && material->type == AssetType::Material, "Expected a MaterialAsset in the catalog.");
@@ -397,7 +409,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	}
 
 	fs::create_directory(directory.path / "Moved");
-	MoveAssetWithMetadata(directory.path / "Unlit.matshader", directory.path / "Moved/Unlit.matshader");
+	MoveAssetWithMetadata(directory.path / "Unlit.hlsl", directory.path / "Moved/Unlit.hlsl");
 	MoveAssetWithMetadata(directory.path / "White.png", directory.path / "Moved/White.png");
 	MaterialAsset loaded;
 	Check(LoadMaterialAsset(materialPath, loaded));
@@ -412,7 +424,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	Check(assets::LoadMeshShaderDefinitions(shaders / "MeshVariants", definitions));
 	MaterialShaderDesc simplePbr;
 	const fs::path assetRoot = whiteTexture.parent_path().parent_path();
-	Check(LoadProjectMaterialShader(assetRoot, "materials/SimplePBR.matshader", GuidGenerator::Generate(),
+	Check(LoadProjectMaterialShader(assetRoot, "materials/SimplePBR.hlsl", GuidGenerator::Generate(),
 		definitions.materialIncludes, simplePbr));
 
 	rendering::Renderer renderer;
@@ -432,7 +444,7 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	Check(catalog.Initialize(directory.path.string(), &renderer, &renderAssets, &error), error.message);
 	const auto* movedShader = catalog.GetAssetEntry(shaderId);
 	const auto* movedTexture = catalog.GetAssetEntry(textureId);
-	Check(movedShader && movedShader->relativePath == "Moved/Unlit.matshader", "Shader GUID did not follow the move.");
+	Check(movedShader && movedShader->relativePath == "Moved/Unlit.hlsl", "Shader GUID did not follow the move.");
 	Check(movedTexture && movedTexture->relativePath == "Moved/White.png", "Texture GUID did not follow the move.");
 	const auto* reopenedMaterial = catalog.GetAssetEntry(materialId);
 	Check(reopenedMaterial && reopenedMaterial->relativePath == "Red.material", "Material GUID changed after reopening the catalog.");
@@ -442,9 +454,25 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	context.pRenderAssets = &renderAssets;
 	SceneBase scene;
 	scene.Initialize(context);
-	const auto material = catalog.RegisterSceneMaterialAsset(scene, materialId);
+	const auto material = catalog.LoadAsset(materialId);
 	Check(material.result);
-	VerifyRedMaterial(renderer, renderAssets, material.handle);
+	const auto materialAssetHandle = material.GetHandle<MaterialAssetHandle>();
+	const auto* materialContent = materialAssetHandle ? catalog.FindAssetContent(*materialAssetHandle) : nullptr;
+	Check(materialContent != nullptr, "Expected a registered material asset.");
+	const auto materialHandle = materialContent->handle;
+	VerifyRedMaterial(renderer, renderAssets, materialHandle);
+
+	ShaderMaterialDesc runtimeDescription;
+	Check(renderer.GetMaterialDesc(materialHandle, runtimeDescription));
+	const auto runtimeMaterial = catalog.RegisterMaterialAsset(runtimeDescription);
+	Check(runtimeMaterial.result);
+	const auto runtimeHandle = runtimeMaterial.GetHandle<MaterialAssetHandle>();
+	Check(runtimeHandle && catalog.FindAssetContent(*runtimeHandle),
+		"Expected a registered GUID-less material.");
+	Check(!catalog.DestroyMaterialAsset(*materialAssetHandle).IsSuccess(),
+		"A file-backed material must use GUID-based unload.");
+	Check(catalog.DestroyMaterialAsset(*runtimeHandle));
+	Check(!catalog.FindAssetContent(*runtimeHandle), "Runtime material handle must become stale.");
 	VerifySimplePbrSpotLighting(renderer, renderAssets, simplePbr);
 
 	VerifyComponentMaterial<MeshRenderer>(scene, materialId, shaderId);
@@ -452,13 +480,19 @@ void TestMaterialAsset(const fs::path& shaders, const fs::path& whiteTexture, bo
 	VerifyQuadComponentExtraction(scene, renderer, renderAssets, textureId);
 
 	loaded.parameters.back().defaultValue = shaderId;
-	Check(SaveMaterialAsset(materialPath, loaded));
-	const auto wrongTexture = catalog.RegisterSceneMaterialAsset(scene, materialId);
-	Check(!wrongTexture.result.IsSuccess() && wrongTexture.handle == MaterialHandle{},
+	const auto wrongTexturePath = directory.path / "WrongTexture.material";
+	Check(SaveMaterialAsset(wrongTexturePath, loaded));
+	Check(MetaFile::Save(wrongTexturePath.string(), GuidGenerator::Generate()),
+		"Write metadata for the material with an invalid texture reference.");
+	Check(catalog.Refresh(&error), error.message);
+	const auto* wrongTextureEntry = catalog.GetAssetEntryByPath("WrongTexture.material");
+	Check(wrongTextureEntry != nullptr, "Expected the invalid material in the catalog.");
+	const auto wrongTexture = catalog.LoadAsset(wrongTextureEntry->guid);
+	Check(!wrongTexture.result.IsSuccess() && !wrongTexture.handle,
 		"Expected rejection of a Texture GUID pointing at a Shader.");
 	Check(wrongTexture.result.message.find(shaderId.ToString()) != std::string::npos,
 		"The diagnostic should identify the invalid reference.");
-	VerifyRedMaterial(renderer, renderAssets, material.handle);
+	VerifyRedMaterial(renderer, renderAssets, materialHandle);
 
 	// A Float4 needs four numbers, and a failing load must leave the last value intact.
 	const auto invalidPath = directory.path / "Invalid.material";

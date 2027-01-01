@@ -126,9 +126,18 @@ AssetPrepareResult SpriteRenderer::PrepareTextureAssetState(
 		return AssetPrepareResult::Failed;
 	}
 
-	SceneAssetAcquisition acquisition(*context->pAssetManager, *scene);
+	auto& assets = *context->pAssetManager;
+	const auto loaded = assets.LoadAsset(assetId);
+	const auto handle = loaded.GetHandle<TextureAssetHandle>();
+	const auto* texture = handle ? assets.FindAssetContent(*handle) : nullptr;
+
+	if (loaded.result.failureKind != rendering::FailureKind::General)
+	{
+		return AssetPrepareResult::Failed;
+	}
+
 	auto& material = prepared.renderTemplate.materialDesc;
-	material.textureHandle = context->pAssetManager->GetTextureHandle(*scene, assetId);
+	material.textureHandle = texture ? texture->texture : rendering::TextureHandle{};
 	material.screen = GetRenderSpace() == RenderSpace::Screen;
 
 	if (context->pRenderAssets)
@@ -142,10 +151,9 @@ AssetPrepareResult SpriteRenderer::PrepareTextureAssetState(
 			m_flipX,
 			m_flipY);
 
-		material.handle = context->pAssetManager->RegisterSceneMaterial(*scene, material.description);
+		material.Register(assets, material.description);
 	}
 
-	acquisition.Commit();
 	output = std::move(prepared);
 	return AssetPrepareResult::Ready;
 }

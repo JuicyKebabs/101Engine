@@ -250,6 +250,7 @@ public:
 	Result Destroy(TextureHandle handle) { return m_textureResources.Destroy(handle); }
 	Result Destroy(RenderTargetTextureHandle handle) { return m_renderTargetResources.Destroy(handle); }
 	Result Destroy(ShaderHandle handle);
+	Result Destroy(MaterialShaderHandle handle) { return m_materialShaderDefinitions.Destroy(handle); }
 	Result Destroy(PipelineHandle handle);
 	Result Destroy(MaterialHandle handle) { return m_materialResources.Destroy(handle); }
 	Result Destroy(BufferHandle handle) { return m_bufferResources.Destroy(handle); }

@@ -49,10 +49,18 @@ UIImage::AssetPrepareResult UIImage::PrepareTextureAssetState(
 		return AssetPrepareResult::Failed;
 	}
 
-	SceneAssetAcquisition acquisition(*context->pAssetManager, *scene);
+	auto& assets = *context->pAssetManager;
+	const auto loaded = assets.LoadAsset(assetId);
+	const auto handle = loaded.GetHandle<TextureAssetHandle>();
+	const auto* texture = handle ? assets.FindAssetContent(*handle) : nullptr;
+
+	if (loaded.result.failureKind != rendering::FailureKind::General)
+	{
+		return AssetPrepareResult::Failed;
+	}
 
 	UIRenderElement element;
-	element.materialDesc.textureHandle = context->pAssetManager->GetTextureHandle(*scene, assetId);
+	element.materialDesc.textureHandle = texture ? texture->texture : rendering::TextureHandle{};
 	element.materialDesc.screen = GetRenderSpace() == RenderSpace::Screen;
 
 	if (context->pRenderAssets)
@@ -71,11 +79,10 @@ UIImage::AssetPrepareResult UIImage::PrepareTextureAssetState(
 			m_flipX,
 			m_flipY);
 
-		element.materialDesc.handle = context->pAssetManager->RegisterSceneMaterial(*scene, element.materialDesc.description);
+		element.materialDesc.Register(assets, element.materialDesc.description);
 	}
 
 	prepared.renderTemplate.push_back(std::move(element));
-	acquisition.Commit();
 	output = std::move(prepared);
 	return AssetPrepareResult::Ready;
 }

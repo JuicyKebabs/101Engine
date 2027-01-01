@@ -8,16 +8,6 @@
 #include <vector>
 #include <cstdint>
 
-
-
-struct AnimationClipHandle
-{
-	static const std::uint32_t InvalidIndex = std::numeric_limits<std::uint32_t>::max();
-
-	std::uint32_t index = InvalidIndex;
-	std::uint32_t generation = 0;
-};
-
 template<class T>
 struct AnimationKey
 {

@@ -7,14 +7,15 @@
 #include "Renderer/DrawTypes.h"
 
 #include <vector>
+#include <memory>
 
 class SceneBase;
 class Actor;
+class AssetManager;
 struct EngineContext;
 struct GeometryInfo;
 
-// Each Component owns its CPU draw template and Bounds snapshot. These values
-// neither retain GPU objects nor duplicate the AssetManager's GUID cache.
+// Each component owns its CPU draw template and bounds snapshot.
 struct MeshDesc
 {
 	MeshHandle meshHandle;
@@ -29,10 +30,17 @@ struct MeshDesc
 // lets a Component update its own UV/pivot/flip without editing a shared value.
 struct ComponentMaterialState
 {
+	void Register(AssetManager& assets, const rendering::ShaderMaterialDesc& desc);
+
 	TextureHandle textureHandle;
 	rendering::MaterialHandle handle;
 	rendering::ShaderMaterialDesc description;
 	bool screen = false;
+
+private:
+	struct Registration;
+	// Copies of a template retain its material until the last copy is released.
+	std::shared_ptr<Registration> m_registration;
 };
 
 struct SubmeshRenderTemplate
@@ -57,8 +65,6 @@ private:
 	bool Acquire(SceneBase& scene, const Guid& guid);
 
 	AssetReference<MaterialAsset> m_reference;
-	rendering::MaterialHandle m_handle;
-	const SceneBase* m_boundScene = nullptr;
 };
 
 using MeshRenderTemplate = std::vector<SubmeshRenderTemplate>;
@@ -70,7 +76,6 @@ SubmeshRenderTemplate MakeSubmeshRenderTemplate(
 
 SubmeshRenderTemplate PrepareSubmeshRenderTemplate(
 	const EngineContext& engineContext,
-	SceneBase& scene,
 	const GeometryInfo& geometryInfo,
 	bool screen);
 

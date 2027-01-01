@@ -5,6 +5,7 @@
 #include "Engine/Resource/BuiltinMeshAssets.h"
 #include "Engine/Audio/AudioManager.h"
 #include "Engine/Core/Debug/Debug.h"
+
 #include <filesystem>
 #include <algorithm>
 
@@ -12,21 +13,45 @@ namespace fs = std::filesystem;
 
 namespace
 {
-	bool FailCatalog(
-		AssetCatalogError* error,
-		AssetCatalogErrorCode code,
-		std::string path,
-		std::string message)
+
+bool FailCatalog(
+	AssetCatalogError* error,
+	AssetCatalogErrorCode code,
+	std::string path,
+	std::string message)
+{
+	DBG("AssetManager: %s: %s", path.c_str(), message.c_str());
+
+	if (error)
 	{
-		DBG("AssetManager: %s: %s", path.c_str(), message.c_str());
-
-		if (error)
-		{
-			*error = {code, std::move(path), std::move(message)};
-		}
-
-		return false;
+		*error = {code, std::move(path), std::move(message)};
 	}
+
+	return false;
+}
+
+AssetLoadResult AssetLoadFailure(std::string message)
+{
+	rendering::Result result;
+	result.succeeded = false;
+	result.message = std::move(message);
+	return { std::move(result), std::nullopt };
+}
+
+// RAII guard to ensure that an asset is removed
+// from the loading set when it goes out of scope.
+struct LoadingAssetGuard
+{
+	std::unordered_set<Guid>& loadingAssets;
+	Guid guid;
+
+	~LoadingAssetGuard()
+	{
+		loadingAssets.erase(guid);
+	}
+};
+
+
 }
 
 bool AssetManager::Initialize(
@@ -50,15 +75,6 @@ bool AssetManager::Initialize(
 	AudioManager* pAudioManager,
 	AssetCatalogError* outError)
 {
-	if (!m_sceneUsage.empty())
-	{
-		return FailCatalog(
-			outError,
-			AssetCatalogErrorCode::IoError,
-			projectDir,
-			"Cannot reinitialize AssetManager while Scene resource ownership is live.");
-	}
-
 	// Scan the asset directory and build the catalog of assets.
 	if (!ScanAssetDirectory(projectDir, "", outError))
 	{
@@ -68,20 +84,183 @@ bool AssetManager::Initialize(
 	m_renderer = renderer;
 	m_renderAssets = renderAssets;
 	m_pAudioManager = pAudioManager;
-	m_loadedModels.clear();
 	m_dependencyTextures.clear();
-	m_sceneUsage.clear();
-	m_loadedTextures.clear();
-	m_loadedAudio.clear();
-	m_loadedAnimationClips.clear();
-	m_loadedMaterialShaders.clear();
-
-	for (auto& cached : m_animationClipCache)
-	{
-		cached.clip.reset();
-	}
 
 	return true;
+}
+
+AssetLoadResult AssetManager::LoadAsset(const Guid& guid)
+{
+	const auto [position, inserted] = m_explicitAssets.insert(guid);
+
+	try
+	{
+		auto loaded = EnsureAssetLoaded(guid);
+
+		if (!loaded.result.IsSuccess() && inserted)
+		{
+			m_explicitAssets.erase(guid);
+		}
+
+		return loaded;
+	}
+	catch (...)
+	{
+		if (inserted)
+		{
+			m_explicitAssets.erase(guid);
+		}
+
+		throw;
+	}
+}
+
+AssetLoadResult AssetManager::EnsureAssetLoaded(const Guid& guid)
+{
+	// Return the loaded cache if the asset is already loaded.
+	const auto found = m_loadedAssets.find(guid);
+
+	if (found != m_loadedAssets.end())
+	{
+		return { rendering::Result{}, found->second };
+	}
+
+	const AssetEntry* entry = GetAssetEntry(guid);
+
+	if (!entry)
+	{
+		return AssetLoadFailure("Asset GUID is not registered: " + guid.ToString());
+	}
+
+	if (!m_loadingAssets.insert(guid).second)
+	{
+		return AssetLoadFailure("Circular asset dependency: " + guid.ToString());
+	}
+
+	// Apply RAII guard to the m_loadingAssets.
+	const LoadingAssetGuard loadingGuard{ m_loadingAssets, guid };
+
+	const auto load = [&]() -> AssetLoadResult
+		{
+			switch (entry->type)
+			{
+			case AssetType::Mesh:
+				return LoadModelAsset(guid);
+			case AssetType::Texture:
+				return LoadTextureAsset(guid);
+			case AssetType::Material:
+				return LoadMaterialAsset(guid);
+			case AssetType::MaterialShader:
+				return LoadMaterialShaderAsset(guid);
+			case AssetType::Audio:
+				return LoadAudioAsset(guid);
+			case AssetType::AnimationClip:
+				return LoadAnimationClipAsset(guid);
+			default:
+				return AssetLoadFailure("Asset type does not support LoadAsset: " + entry->relativePath);
+			}
+		};
+
+	auto loaded = load();
+
+	// Load failed.
+	if (!loaded.result.IsSuccess())
+	{
+		return { std::move(loaded.result), std::nullopt };
+	}
+
+	// Loaded handle is nullopt.
+	if (!loaded.handle)
+	{
+		return AssetLoadFailure("Asset loader succeeded without a handle: " + entry->relativePath);
+	}
+
+	m_loadedAssets.emplace(guid, *loaded.handle);
+	return loaded;
+}
+
+rendering::Result AssetManager::LoadDependencies(const Guid& parent, std::vector<Guid> dependencies)
+{
+	// Record every direct dependency before attempting the first load.
+	m_assetDependencies.insert_or_assign(parent, dependencies);
+
+	for (const Guid& dependency : dependencies)
+	{
+		// Ensure that the dependency is loaded.
+		auto loaded = EnsureAssetLoaded(dependency);
+
+		if (!loaded.result.IsSuccess())
+		{
+			loaded.result.message =
+				"Asset " + parent.ToString() +
+				" requires " + dependency.ToString() +
+				": " + loaded.result.message;
+
+			return std::move(loaded.result);
+		}
+	}
+
+	return {};
+}
+
+AssetManager::~AssetManager() = default;
+
+std::optional<AssetHandle> AssetManager::FindLoadedAsset(const Guid& guid)
+{
+	const auto found = m_loadedAssets.find(guid);
+	return found == m_loadedAssets.end() ? std::nullopt : std::optional{found->second};
+}
+
+bool AssetManager::IsLoaded(const Guid& guid)
+{
+	return m_loadedAssets.contains(guid);
+}
+
+const ModelContent* AssetManager::FindAssetContent(ModelAssetHandle handle) const
+{
+	return m_models.Find(handle);
+}
+
+const TextureContent* AssetManager::FindAssetContent(TextureAssetHandle handle) const
+{
+	return m_textures.Find(handle);
+}
+
+const MaterialContent* AssetManager::FindAssetContent(MaterialAssetHandle handle) const
+{
+	return m_materials.Find(handle);
+}
+
+const MaterialShaderContent* AssetManager::FindAssetContent(MaterialShaderAssetHandle handle) const
+{
+	return m_materialShaders.Find(handle);
+}
+
+const AudioContent* AssetManager::FindAssetContent(AudioAssetHandle handle) const
+{
+	return m_audio.Find(handle);
+}
+
+const AnimationContent* AssetManager::FindAssetContent(AnimationClipAssetHandle handle) const
+{
+	return m_animationClips.Find(handle);
+}
+
+AssetLoadResult AssetManager::RegisterTextureAsset(const rendering::TextureDesc& desc)
+{
+	if (!m_renderer)
+	{
+		return AssetLoadFailure("Renderer is unavailable.");
+	}
+
+	auto loaded = m_renderer->RegisterTexture(desc);
+	
+	if (!loaded.result.IsSuccess())
+	{
+		return { std::move(loaded.result), std::nullopt };
+	}
+	
+	return m_textures.Register(TextureContent{ loaded.handle });
 }
 
 bool AssetManager::Refresh(AssetCatalogError* outError)
@@ -167,6 +346,10 @@ bool AssetManager::ScanAssetDirectory(
 		decltype(m_pathToId) pathToId;
 		decltype(m_fileStates) fileStates;
 
+		//-----------------------------------------------------------------------
+		// Scan built-in mesh assets and add them to the catalog
+		// for displaying on the asset browser.
+		//-----------------------------------------------------------------------
 		for (const BuiltinMeshAsset& builtin : GetBuiltinMeshAssets())
 		{
 			const std::string path(builtin.path);
@@ -174,12 +357,16 @@ bool AssetManager::ScanAssetDirectory(
 			pathToId.emplace(path, builtin.guid);
 		}
 
-		std::vector<std::pair<std::string, Guid>> missingMetadata;
+		//-----------------------------------------------------------------------
+		// Scan the asset directory recursively and build the catalog of assets.
+		//-----------------------------------------------------------------------
 		std::vector<fs::path> files;
 
 		for (const auto& file : fs::recursive_directory_iterator(newRoot))
 		{
-			if (file.is_regular_file() && DetermineAssetType(file.path().extension().string()) != AssetType::Unknown)
+			const auto extension = file.path().extension().string();
+			if (file.is_regular_file() &&
+				(DetermineAssetType(extension) != AssetType::Unknown || _stricmp(extension.c_str(), ".hlsl") == 0))
 			{
 				files.push_back(file.path());
 			}
@@ -187,42 +374,63 @@ bool AssetManager::ScanAssetDirectory(
 
 		std::sort(files.begin(), files.end());
 
+		//-----------------------------------------------------------------------
+		// Identify asset types and load metadata for each asset file.
+		//-----------------------------------------------------------------------
 		for (const auto& path : files)
 		{
 			const auto relativePath = path.lexically_relative(newRoot).generic_string();
-			Guid id;
+			const auto sourcePath = path.string();
+			const auto extension = path.extension().string();
 
-			if (fs::exists(path.string() + ".meta"))
+			if (!fs::exists(path.string() + ".meta"))
 			{
-				const auto existing = MetaFile::TryLoad(path.string());
-
-				if (!existing)
-				{
-					return FailCatalog(
-						outError,
-						AssetCatalogErrorCode::InvalidMetadata,
-						relativePath + ".meta",
-						"Existing metadata is invalid; its identity was not replaced.");
-				}
-
-				id = *existing;
-			}
-			else
-			{
-				id = GuidGenerator::Generate();
-
-				if (!id.IsValid())
-				{
-					return FailCatalog(
-						outError,
-						AssetCatalogErrorCode::InvalidMetadata,
-						relativePath,
-						"GUID generation failed.");
-				}
-
-				missingMetadata.emplace_back(path.string(), id);
+				continue;
 			}
 
+			// Find the corresponding meta file.
+			const auto metadata = MetaFile::TryLoadMetadata(sourcePath);
+
+			if (!metadata)
+			{
+				return FailCatalog(
+					outError, AssetCatalogErrorCode::InvalidMetadata,
+					relativePath + ".meta", "Existing metadata is invalid.");
+			}
+
+			AssetType type = DetermineAssetType(extension);
+
+			// Identify the shader asset type based on it's file extension
+			// and optional type string in the metadata.
+			AssetType shaderType = IdentifyShaderAsset(extension, metadata->type.value_or(""));
+
+			if (shaderType != AssetType::Unknown)
+			{
+				type = shaderType;
+			}
+
+			// Report an Unsupported asset.
+			if (type == AssetType::Unknown)
+			{
+				return FailCatalog(
+					outError, AssetCatalogErrorCode::InvalidMetadata,
+					relativePath + ".meta", "Explicit asset type is unsupported for this extension.");
+			}
+
+			const auto existing = MetaFile::TryLoad(path.string());
+
+			if (!existing)
+			{
+				return FailCatalog(
+					outError,
+					AssetCatalogErrorCode::InvalidMetadata,
+					relativePath + ".meta",
+					"Existing metadata is invalid; its identity was not replaced.");
+			}
+
+			const Guid id = metadata->guid;
+
+			// Check for duplicate GUIDs in the catalog.
 			const auto duplicate = catalog.find(id);
 
 			if (duplicate != catalog.end())
@@ -234,22 +442,9 @@ bool AssetManager::ScanAssetDirectory(
 					"GUID also belongs to " + duplicate->second.relativePath + "; catalog was not updated.");
 			}
 
-			catalog.emplace(id, AssetEntry{ id, relativePath, DetermineAssetType(path.extension().string()) });
+			// Store the asset entry in the catalog and path-to-ID mapping.
+			catalog.emplace(id, AssetEntry{ id, relativePath, type });
 			pathToId.emplace(relativePath, id);
-		}
-
-		// Validate all existing identities before creating metadata for new assets.
-		// Never overwrite an existing sidecar, including one created during the scan.
-		for (const auto& [path, id] : missingMetadata)
-		{
-			if (!MetaFile::Save(path, id, MetaFile::WriteMode::CreateNew))
-			{
-				return FailCatalog(
-					outError,
-					AssetCatalogErrorCode::IoError,
-					path + ".meta",
-					"Could not create new asset metadata.");
-			}
 		}
 
 		for (const auto& [id, entry] : catalog)
@@ -261,14 +456,20 @@ bool AssetManager::ScanAssetDirectory(
 
 			const fs::path path = fs::path(newRoot) / entry.relativePath;
 			const fs::path meta = path.string() + ".meta";
+
 			fileStates.emplace(
 				id,
 				FileState{ fs::last_write_time(path), fs::file_size(path),
 					fs::last_write_time(meta), fs::file_size(meta) });
 		}
 
+		//---------------------------------------------------------------
+		// Compare the new catalog with the existing catalog
+		// to identify added, removed, or modified assets.
+		//---------------------------------------------------------------
 		std::vector<AssetChange> changes;
 
+		// Identify removed assets.
 		for (const auto& [id, old] : m_catalog)
 		{
 			if (FindBuiltinMeshAsset(id))
@@ -282,6 +483,7 @@ bool AssetManager::ScanAssetDirectory(
 			}
 		}
 
+		// Identify added or modified assets.
 		for (const auto& [id, entry] : catalog)
 		{
 			if (FindBuiltinMeshAsset(id))
@@ -295,13 +497,16 @@ bool AssetManager::ScanAssetDirectory(
 			{
 				changes.push_back({AssetChangeKind::Added, entry.type, id, entry.relativePath});
 			}
-			else if (old->second.relativePath != entry.relativePath || old->second.type != entry.type ||
-					 m_fileStates.at(id) != fileStates.at(id) || entry.relativePath == notifiedPath)
+			else if (old->second.relativePath != entry.relativePath ||
+					 old->second.type != entry.type ||
+					 m_fileStates.at(id) != fileStates.at(id) ||
+					 entry.relativePath == notifiedPath)
 			{
 				changes.push_back({AssetChangeKind::Modified, entry.type, id, entry.relativePath});
 			}
 		}
 
+		// Sort the changes by relative path and kind.
 		std::sort(
 			changes.begin(),
 			changes.end(),
@@ -314,6 +519,9 @@ bool AssetManager::ScanAssetDirectory(
 
 				return a.kind < b.kind;
 			});
+
+		// Merge the new changes with any existing pending changes,
+		// preserving order and avoiding duplicates.
 		auto pending = m_pendingChanges;
 
 		for (const auto& change : changes)
@@ -391,15 +599,11 @@ AssetType AssetManager::DetermineAssetType(const std::string& extension)
 		return AssetType::AnimationClip;
 	}
 
-	if (ext == ".matshader")
-	{
-		return AssetType::MaterialShader;
-	}
-
 	if (ext == ".material")
 	{
 		return AssetType::Material;
 	}
+
 
 	return AssetType::Unknown;
 }
@@ -472,40 +676,18 @@ std::vector<AssetEntry> AssetManager::GetAssetEntries(AssetType type) const
 	return entries;
 }	
 
-AudioHandle AssetManager::GetAudioHandle(const Guid& guid)
+AssetType AssetManager::IdentifyShaderAsset(
+	const std::string& extension,
+	const std::string& typeStr)
 {
-	const AssetEntry* entry = GetAssetEntry(guid);
-
-	if (!entry || entry->type != AssetType::Audio || !m_pAudioManager)
+	if (_stricmp(extension.c_str(), ".hlsl") == 0)
 	{
-		DBG("AssetManager: GetAudioHandle - unknown, non-audio, or unavailable runtime audio asset.");
-		return InvalidAudioHandle;
-	}
-
-	auto cached = m_loadedAudio.find(guid);
-
-	if (cached != m_loadedAudio.end())
-	{
-		if (m_pAudioManager && m_pAudioManager->IsLoaded(cached->second))
+		if (typeStr == "MaterialShader")
 		{
-			return cached->second;
+			return AssetType::MaterialShader;
 		}
 
-		m_loadedAudio.erase(cached);
 	}
 
-	const AudioHandle handle = m_pAudioManager->Load(GetAssetPath(guid));
-
-	if (handle != InvalidAudioHandle)
-	{
-		m_loadedAudio.emplace(guid, handle);
-	}
-
-	return handle;
-}
-
-AudioHandle AssetManager::GetAudioHandleByPath(const std::string& relativePath)
-{
-	const AssetEntry* entry = GetAssetEntryByPath(fs::path(relativePath).lexically_normal().generic_string());
-	return entry ? GetAudioHandle(entry->guid) : InvalidAudioHandle;
+	return AssetType::Unknown;
 }

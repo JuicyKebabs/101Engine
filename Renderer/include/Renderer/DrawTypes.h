@@ -231,6 +231,8 @@ struct MaterialRenderSettings
 	DepthMode depth = DepthMode::ReadWrite;
 	CullMode cull = CullMode::Back;
 	FillMode fill = FillMode::Solid;
+
+	bool operator==(const MaterialRenderSettings&) const = default;
 };
 
 //----------------------------------------------------------------------------------

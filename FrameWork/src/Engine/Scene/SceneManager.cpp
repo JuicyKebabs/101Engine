@@ -1,12 +1,143 @@
 #include "SceneManager.h"
 
 #include "SceneLoader.h"
+#include "Engine/Actor/Actor.h"
+#include "Engine/Component/Component.h"
+#include "Engine/Core/Reflection/PropertyMetadata.h"
+#include "Engine/Scene/ComponentRegistry.h"
 #include "Engine/Core/Debug/Debug.h"
 #include "Engine/Resource/AssetManager.h"
 #include "Engine/Resource/MetaFile.h"
 #include "Engine/Core/Path/PathManager.h"
 
 #include <filesystem>
+#include <exception>
+#include <typeindex>
+#include <unordered_set>
+#include <vector>
+
+namespace
+{
+
+rendering::Result PrepareSceneAssets(
+	SceneBase& scene,
+	AssetManager& assetManager,
+	std::vector<Guid>& desiredAssets)
+{
+	std::unordered_set<Guid> seen;
+
+	// Lambda to load an asset and record it as desired.
+	const auto load =
+		[&](const Guid& guid, AssetType expectedType) -> rendering::Result
+		{
+			if (!guid.IsValid() || expectedType == AssetType::Scene)
+			{
+				return {};
+			}
+
+			const auto* entry = assetManager.GetAssetEntry(guid);
+
+			if (!entry || (expectedType != AssetType::Unknown && entry->type != expectedType))
+			{
+				rendering::Result failure;
+				failure.succeeded = false;
+				failure.message = "Missing or incompatible scene asset: " + guid.ToString();
+				return failure;
+			}
+
+			if (entry->type == AssetType::Scene || !seen.insert(guid).second)
+			{
+				return {};
+			}
+
+			auto loaded = assetManager.LoadAsset(guid);
+
+			if (!loaded.result.IsSuccess())
+			{
+				loaded.result.message = guid.ToString() + ": " + loaded.result.message;
+				return std::move(loaded.result);
+			}
+
+			desiredAssets.push_back(guid);
+			return {};
+		};
+
+	// Load all asset references in the scene's components.
+	for (Actor* actor : scene.GetAllActors())
+	{
+		// Get all components of the actor.
+		for (Component* component : actor->GetAllComponents())
+		{
+			const std::type_index type = typeid(*component);
+
+			// Metadata has already been registered at startup.
+			const auto* metadata = ComponentRegistry::Get().GetMetadata(type);
+
+			if (!metadata)
+			{
+				continue;
+			}
+
+			const auto* object = dynamic_cast<const void*>(component);
+
+			// Get all properties of the component and check for asset references.
+			for (const auto& property : metadata->GetProperties())
+			{
+				// Cast the type erased property to a enumeration of its logical type.
+				const auto kind = property.GetLogicalType();
+
+				// Asset reference and animation clip are only
+				// property types that requires loaded assets.
+				if (!property.GetSerializationMetadata() ||
+					(kind != PropertyLogicalType::AssetReference &&
+					 kind != PropertyLogicalType::AnimationClipSlots))
+				{
+					continue;
+				}
+
+				// Read the property value to get specific asset references.
+				PropertyValue value;
+
+				if (!property.Read(type, object, value))
+				{
+					rendering::Result failure;
+					failure.succeeded = false;
+					failure.message = "Could not read an asset reference on component ";
+					failure.message += type.name();
+					return failure;
+				}
+
+				if (const auto* reference = std::get_if<AssetReferenceValue>(&value))
+				{
+					// Load the asset referenced by the component property.
+					auto result = load(reference->guid, reference->expectedType);
+
+					if (!result.IsSuccess())
+					{
+						return result;
+					}
+				}
+				else if (const auto* clips = std::get_if<AnimationClipSlots>(&value))
+				{
+					// Load all animation clips referenced by the component.
+					for (const auto& clip : clips->slots)
+					{
+						auto result = load(clip.clipAssetId, AssetType::AnimationClip);
+
+						if (!result.IsSuccess())
+						{
+							return result;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return {};
+}
+
+}
 
 void SceneManager::RegisterScene(const std::string& name, std::unique_ptr<SceneBase> scene)
 {
@@ -245,6 +376,33 @@ void SceneManager::ChangeScene(SceneElement& element)
 	}
 
 	SceneBase* nextScene = loadedScene ? loadedScene.get() : element.pSceneBase.get();
+	auto* assets = m_context.pAssetManager;
+	std::vector<Guid> desiredAssets;
+
+	// Keep the current scene's handles alive until the candidate is ready.
+	if (assets)
+	{
+		try
+		{
+			const auto prepared = PrepareSceneAssets(*nextScene, *assets, desiredAssets);
+
+			if (!prepared.IsSuccess())
+			{
+				DBG("SceneManager: Failed to prepare assets for '%s': %s",
+					element.name.c_str(), prepared.message.c_str());
+				ClearReservation();
+				return;
+			}
+		}
+		catch (const std::exception& error)
+		{
+			DBG("SceneManager: Failed to prepare assets for '%s': %s",
+				element.name.c_str(), error.what());
+			ClearReservation();
+			return;
+		}
+	}
+
 	nextScene->SetSceneManager(this);
 	nextScene->SetViewportSize(m_viewportWidth, m_viewportHeight);
 	SceneBase* previousCurrent = m_pCurrentScene;
@@ -268,7 +426,6 @@ void SceneManager::ChangeScene(SceneElement& element)
 
 	if (previousCurrent && previousCurrent != nextScene)
 	{
-		previousCurrent->m_deferAssetRelease = true;
 		previousCurrent->Finalize();
 
 		for (auto& previousElement : m_sceneElements)
@@ -284,21 +441,37 @@ void SceneManager::ChangeScene(SceneElement& element)
 		{
 			replacedTarget.reset();
 		}
-
-		if (m_context.pAssetManager)
-		{
-			// Identity only; the pointer is not dereferenced after destruction.
-			m_context.pAssetManager->ReleaseScene(previousCurrent);
-		}
 	}
 
 	if (replacedTarget && replacedTarget.get() != previousCurrent)
 	{
 		replacedTarget->Finalize();
+		replacedTarget.reset();
+	}
+
+	// The old scene is gone. Cleanup failures must not prevent publication.
+	if (assets)
+	{
+		try
+		{
+			const auto cleanup = assets->ReplaceLoadedAsset(desiredAssets);
+
+			if (!cleanup.IsSuccess())
+			{
+				DBG("SceneManager: Asset cleanup failed after switching to '%s': %s",
+					m_currentSceneName.c_str(), cleanup.message.c_str());
+			}
+		}
+		catch (const std::exception& error)
+		{
+			DBG("SceneManager: Asset cleanup failed after switching to '%s': %s",
+				m_currentSceneName.c_str(), error.what());
+		}
 	}
 
 	// Finalize hooks must not be able to enqueue an unintended follow-up transition.
 	ClearReservation();
+
 	// T's publication does not mean GPU upload completion or OnStart completion.
 	// Never interleave ordinary Update/Render into this transition sequence.
 	nextScene->PublishUnpublishedCandidate();

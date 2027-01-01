@@ -1,0 +1,11 @@
+{
+  "parameters": [],
+  "renderSettings": {
+    "blend": "Opaque",
+    "cull": "Back",
+    "depth": "ReadWrite",
+    "fill": "Solid"
+  },
+  "shader": "{63FA9B1A-D697-4D59-9A4F-F95526B5F8E8}",
+  "version": 1
+}

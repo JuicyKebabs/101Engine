@@ -10,7 +10,8 @@ add_library(101RendererAssets STATIC ${RENDERER_ASSETS_SOURCES})
 
 target_include_directories(101RendererAssets PUBLIC include PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party/Assimp/include"
-    "${CMAKE_SOURCE_DIR}/third_party/DirectX/DirectXTex/include")
+    "${CMAKE_SOURCE_DIR}/third_party/DirectX/DirectXTex/include"
+    "${CMAKE_SOURCE_DIR}/third_party/DirectX/DXC/include")
 
 target_compile_definitions(101RendererAssets PRIVATE NOMINMAX)
 

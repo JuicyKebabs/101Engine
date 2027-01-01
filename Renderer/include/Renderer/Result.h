@@ -32,6 +32,16 @@ struct [[nodiscard("Check the result for safety")]] Result
 	{
 		return succeeded;
 	}
+
+	static Result Success()
+	{
+		return Result{ true, "" };
+	}
+
+	static Result Failure(std::string msg, FailureKind kind = FailureKind::General)
+	{
+		return Result{ false, std::move(msg), kind };
+	}
 };
 
 }
