@@ -1,3 +1,8 @@
+add_executable(ShaderAnalyzerTests ShaderAnalyzerTests.cpp)
+target_link_libraries(ShaderAnalyzerTests PRIVATE 101RendererAssets)
+add_dependencies(ShaderAnalyzerTests RendererDxcRuntime)
+add_test(NAME ShaderAnalyzerTests COMMAND ShaderAnalyzerTests "${CMAKE_SOURCE_DIR}")
+
 add_executable(ActorPoolTests
     ActorPoolTests.cpp
 )
@@ -28,6 +33,23 @@ add_test(NAME PackagedMaterialAssetTests COMMAND MaterialAssetTests
     "$<TARGET_FILE_DIR:MaterialAssetTests>/shaders"
     "${CMAKE_SOURCE_DIR}/asset/texture/white.png"
     --package)
+
+set(material_editor_src "${CMAKE_SOURCE_DIR}/Editor/Modules/MaterialEditor/src")
+add_executable(MaterialPairSaveTests
+    MaterialPairSaveTests.cpp
+    ${material_editor_src}/Core/MaterialEditState.cpp
+    ${material_editor_src}/Workflow/MaterialShaderWorkflow.cpp
+)
+target_include_directories(MaterialPairSaveTests PRIVATE ${material_editor_src})
+target_link_libraries(MaterialPairSaveTests PRIVATE 101Framework ole32 shell32)
+add_custom_command(TARGET MaterialPairSaveTests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<IF:$<CONFIG:Debug>,${CMAKE_SOURCE_DIR}/third_party/Assimp/bin/Debug/assimp-vc145-mtd.dll,${CMAKE_SOURCE_DIR}/third_party/Assimp/bin/Release/assimp-vc145-mt.dll>"
+        "$<TARGET_FILE_DIR:MaterialPairSaveTests>"
+    VERBATIM)
+foreach(case IN ITEMS FirstSave SaveAs SourceValidation LongPaths Rollback RollbackDiagnostics)
+    add_test(NAME MaterialPairSaveTests.${case} COMMAND MaterialPairSaveTests ${case})
+endforeach()
 
 add_executable(MouseInputTests
     MouseInputTests.cpp

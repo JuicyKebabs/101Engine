@@ -8,6 +8,7 @@
 #include <optional>
 
 namespace rendering { class Renderer; }
+namespace rendering::assets { class MeshShaderVariants; }
 class AssetManager;
 struct MaterialEditState;
 
@@ -43,6 +44,7 @@ public:
 	bool UpdatePreviewMaterial(
 		rendering::Renderer& renderer,
 		AssetManager& assetManager,
+		const rendering::assets::MeshShaderVariants& meshShaders,
 		MaterialEditState& editingState);
 
 private:

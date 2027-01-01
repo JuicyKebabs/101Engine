@@ -34,13 +34,23 @@ class MaterialEditState
 {
 public:
 	MaterialEditState() = default;
-	~MaterialEditState() = default;
 
 	// State itself is not responsible for file I/O.
 	// Save and Open just changes the state.
-	void StartNewMaterial(MaterialAsset asset, std::string shaderSource, ShaderSourceEditMode editMode);
-	void OpenMaterialAsset(std::filesystem::path path, MaterialAsset asset);
+	void StartNewMaterial(
+		MaterialAsset asset,
+		std::string shaderSource,
+		ShaderSourceEditMode editMode);
+	
+	void OpenMaterialAsset(
+		std::filesystem::path path,
+		MaterialAsset asset,
+		std::string shaderSource);
+
 	void MarkSaved(std::filesystem::path path, MaterialAsset snapshot) noexcept;
+
+	// Apply the source read from disk and request a preview update.
+	void ApplyLoadedShaderSource(std::string source);
 
 	const std::filesystem::path& GetAssetPath() const noexcept { return m_materialAssetPath; }
 	
@@ -57,7 +67,6 @@ public:
 	void SetFillMode(rendering::FillMode mode);
 	void SetParameterValue(const std::string& name, const MaterialAssetValue& value);
 	void OverwriteParameterValues(const std::vector<MaterialAssetParameter>& parameters);
-	void SetShaderAsset(const Guid& shaderAssetId);
 
 	ShaderSourceEditMode GetShaderSourceEditMode() const noexcept { return m_shaderSourceEditMode; }
 	const std::string& GetEditingShaderSource() const noexcept { return m_editingShaderSource; }
@@ -68,8 +77,6 @@ public:
 	bool IsPreviewUpdateFailed() const { return m_previewUpdateState == PreviewUpdateState::Failed; }
 	bool IsShaderSourceUnsaved() const { return m_editingShaderSource != m_savedShaderSource; }
 
-	void SetEditingShaderSourceEditMode(ShaderSourceEditMode mode) { m_shaderSourceEditMode = mode; }
-	void SetEditingShaderSource(std::string source) { m_editingShaderSource = std::move(source); }
 	void MarkPreviewUpdated() { m_previewUpdateState = PreviewUpdateState::Applied; }
 	void MarkPreviewUpdatePending() { m_previewUpdateState = PreviewUpdateState::Pending; }
 	void MarkPreviewUpdateFailed() { m_previewUpdateState = PreviewUpdateState::Failed; }
@@ -91,12 +98,10 @@ private:
 	// (For preview and diff comparison)
 	std::optional<MaterialAsset> m_editingAssetState;
 
-	// The shader source code being edited in the editor.
-	// "Compile" commands compiles this shader source code and updates the preview material.
-	// (Not update the saved shader source)
+	// The current shader source used for preview.
 	std::string m_editingShaderSource;
 
-	// The shader source code that was last saved to disk.
-	// Used to determine if the shader source has unsaved changes.
+	// The shader source last read from or written to disk.
+	// Used to detect unsaved changes in the editor.
 	std::string m_savedShaderSource;
 };

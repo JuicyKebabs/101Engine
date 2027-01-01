@@ -1,10 +1,12 @@
 #include "MeshMaterialInterface.hlsli"
 
+#define MATERIAL_PARAMETER()
+
 cbuffer MeshMaterialParameter : register(b5)
 {
-    float4 BaseColor;
-    float Metallic;
-    float Roughness;
+    MATERIAL_PARAMETER() float4 BaseColor;
+    MATERIAL_PARAMETER() float Metallic;
+    MATERIAL_PARAMETER() float Roughness;
 };
 
 void EvaluateVertex(inout MaterialVertex vertex)

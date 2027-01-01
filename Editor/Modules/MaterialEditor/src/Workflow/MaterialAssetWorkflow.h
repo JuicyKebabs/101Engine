@@ -23,6 +23,6 @@ namespace MaterialAssetWorkflow
 		MaterialEditState& editingState,
 		MaterialPreviewState& previewState);
 
-	bool SaveMaterial(MaterialEditState& editingState);
-	bool SaveMaterialAs(MaterialEditState& editingState);
+	bool SaveMaterial(AssetManager& assetManager, MaterialEditState& editingState);
+	bool SaveMaterialAs(AssetManager& assetManager, MaterialEditState& editingState);
 }

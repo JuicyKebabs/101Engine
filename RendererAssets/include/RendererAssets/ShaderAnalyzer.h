@@ -5,6 +5,7 @@
 #include <string>
 #include <memory>
 #include <filesystem>
+#include <optional>
 
 //--------------------------------------------------------------------------------------------
 // ShaderAnalyzer.h
@@ -21,13 +22,16 @@ struct ShaderVariableDeclaration
 	std::string name;
 	std::string type;
 	std::string defaultValue;
-	std::string semantic;
+	std::optional<std::string> materialArguments;
 	uint32_t sourceOffset;
 	std::filesystem::path sourcePath;
 };
 
 struct ShaderMacroExpansion
 {
+	std::string arguments;
+	uint32_t endOffset = 0;
+	bool matched = false;
 	std::string name;
 	uint32_t sourceOffset;
 	std::filesystem::path sourcePath;

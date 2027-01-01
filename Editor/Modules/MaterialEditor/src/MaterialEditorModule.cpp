@@ -179,10 +179,17 @@ void MaterialEditorModule::RenderUnsavedAssetModal()
 	// Discard: Discard the current editing asset and execute the pending action.
 	// Cancel: Close the modal and cancel the pending action.
 	ImGui::TextUnformatted("Current editing asset is not saved.");
-	const bool saved = ImGui::Button("Save") && MaterialAssetWorkflow::SaveMaterial(m_editingState);
+	
+	const bool saved =
+		ImGui::Button("Save") &&
+		MaterialAssetWorkflow::SaveMaterial(*m_engineContext->pAssetManager, m_editingState);
+	
 	ImGui::SameLine();
+	
 	const bool discard = ImGui::Button("Discard");
+	
 	ImGui::SameLine();
+	
 	const bool cancel = ImGui::Button("Cancel");
 
 	if (saved || discard || cancel)
@@ -236,6 +243,7 @@ rendering::Result MaterialEditorModule::AppendRenderData(rendering::FrameRenderD
 		bool updated = m_previewState.UpdatePreviewMaterial(
 			*m_engineContext->pRenderer,
 			*m_engineContext->pAssetManager,
+			m_engineContext->pRenderAssets->MeshShaders(),
 			m_editingState);
 
 		if (updated)
@@ -323,21 +331,27 @@ void MaterialEditorModule::InitializeCallbacks()
 	};
 	m_menuBarCallbacks.onSaveMaterial = [this]()
 	{
-		MaterialAssetWorkflow::SaveMaterial(m_editingState);
+		MaterialAssetWorkflow::SaveMaterial(
+			*m_engineContext->pAssetManager,
+			m_editingState);
 	};
 	m_menuBarCallbacks.onSaveMaterialAs = [this]()
 	{
-		MaterialAssetWorkflow::SaveMaterialAs(m_editingState);
+		MaterialAssetWorkflow::SaveMaterialAs(
+			*m_engineContext->pAssetManager,
+			m_editingState);
 	};
 	m_menuBarCallbacks.onOpenMaterialShaderSource = [this]()
 	{
-		MaterialShaderWorkflow::OpenMaterialShaderSource(*m_engineContext->pAssetManager, m_editingState);
+		MaterialShaderWorkflow::OpenMaterialShaderSource(
+			*m_engineContext->pAssetManager,
+			m_editingState);
 	};
-
-	m_toolBarCallbacks.onCompileMaterialShader = []()
+	m_toolBarCallbacks.onCompileMaterialShader = [this]()
 	{
-		MessageBoxW(GetActiveWindow(), L"Material shader compilation is not implemented yet.",
-			L"Material Editor", MB_OK | MB_ICONINFORMATION);
+		MaterialShaderWorkflow::OnCompileMaterial(
+			*m_engineContext->pAssetManager,
+			m_editingState);
 	};
 
 	//-------------------------------------------------------------

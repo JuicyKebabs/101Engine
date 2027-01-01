@@ -2,213 +2,51 @@
 #include "MaterialAssetWorkflow.h"
 #include "Core/MaterialFileDialog.h"
 
-#include "Engine/Core/GUID/GuidGenerator.h"
 #include "Engine/Core/Path/PathManager.h"
-#include "Engine/Core/String/StringEncoding.h"
 #include "Engine/Resource/AssetManager.h"
 #include "Engine/Resource/MetaFile.h"
 
 #include "Renderer/Renderer.h"
+#include "RendererAssets/AssetFiles.h"
 
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
 #include <shellapi.h>
-
 #include <exception>
 
 namespace
 {
 namespace fs = std::filesystem;
-using MaterialFileDialog::PickMaterialFile;
 using MaterialFileDialog::ReportError;
 
-bool WriteNewMaterialShader(const fs::path& path)
-{
-	// Create a new file for the material shader.
-	const HANDLE file = CreateFileW(
-		path.c_str(),
-		GENERIC_WRITE,
-		0,
-		nullptr,
-		CREATE_NEW,
-		FILE_ATTRIBUTE_NORMAL,
-		nullptr);
-
-	if (file == INVALID_HANDLE_VALUE)
-	{
-		return false;
-	}
-
-	constexpr DWORD size = static_cast<DWORD>(sizeof(MaterialShaderWorkflow::MaterialShaderTemplate) - 1);
-	DWORD written = 0;
-
-	// Write the template to the file and check whether the write was successful.
-	const bool complete =
-		WriteFile(file, MaterialShaderWorkflow::MaterialShaderTemplate, size, &written, nullptr) &&
-		written == size;
-
-	CloseHandle(file);
-
-	if (!complete)
-	{
-		DeleteFileW(path.c_str());
-	}
-
-	return complete;
-}
-
-}	// namespace
-
-namespace MaterialShaderWorkflow
-{
-
-bool NewMaterialShader(AssetManager& assetManager)
+const AssetEntry* FindMaterialShader(
+	const AssetManager& assetManager,
+	const Guid& shaderId)
 {
 	const HWND owner = GetActiveWindow();
 
-	try
+	if (!shaderId.IsValid())
 	{
-		//---------------------------------------------------------------
-		// Pick a path for the new shader.
-		//---------------------------------------------------------------
-		const fs::path root = fs::canonical(fs::path(assetManager.GetAssetRoot()));
-		const COMDLG_FILTERSPEC filter{ L"Material Shader (*.hlsl)", L"*.hlsl" };
-		const fs::path selected = PickMaterialFile(owner, root, true, filter, L"hlsl", L"NewMaterialShader.hlsl");
-
-		if (selected.empty())
-		{
-			return false;
-		}
-
-		const fs::path directory = fs::canonical(selected.parent_path());
-		const fs::path relative = directory.lexically_relative(root);
-
-		if (relative.empty() ||
-			relative.has_root_path() ||
-			*relative.begin() == L".." ||
-			!fs::is_directory(directory))
-		{
-			ReportError(owner, L"Choose an existing folder inside the project asset directory.");
-			return false;
-		}
-
-		const fs::path destination = directory / selected.filename();
-		auto sidecar = destination;
-		sidecar += L".meta";
-
-		if (fs::exists(destination) || fs::exists(sidecar))
-		{
-			ReportError(owner, L"A shader or its metadata already exists at that path.");
-			return false;
-		}
-
-		const std::string metadataBase = destination.string();
-		if (fs::path(metadataBase) != destination)
-		{
-			ReportError(owner, L"The destination path cannot be represented in the asset catalog.");
-			return false;
-		}
-
-		const Guid guid = GuidGenerator::Generate();
-		if (!guid.IsValid())
-		{
-			ReportError(owner, L"Could not generate a shader GUID.");
-			return false;
-		}
-
-		//----------------------------------------------------------------
-		// Create the new shader file with template content.
-		//----------------------------------------------------------------
-		if (!WriteNewMaterialShader(destination))
-		{
-			ReportError(owner, L"Could not create the material shader.");
-			return false;
-		}
-
-		if (!MetaFile::Save(metadataBase, guid, MetaFile::WriteMode::CreateNew, "MaterialShader"))
-		{
-			if (!DeleteFileW(destination.c_str()))
-			{
-				ReportError(owner, L"Could not remove the shader after metadata creation failed.");
-				return false;
-			}
-
-			ReportError(owner, L"Could not create shader metadata.");
-			return false;
-		}
-
-		//----------------------------------------------------------------
-		// Refresh the asset catalog to recognize the new shader.
-		//----------------------------------------------------------------
-		AssetCatalogError catalogError{};
-
-		if (!assetManager.Refresh(&catalogError))
-		{
-			const auto detail = StringEncoding::Utf8ToWide(catalogError.message);
-			const std::wstring message = L"Shader created, but the asset catalog could not be refreshed.\n" + detail;
-			ReportError(owner, message.c_str());
-			return false;
-		}
-
-		//----------------------------------------------------------------
-		// Launch Visual Studio to edit the shader.
-		//----------------------------------------------------------------
-		return OpenMaterialShaderWithPath(destination);
+		ReportError(owner, L"The material has no valid shader GUID.");
+		return nullptr;
 	}
-	catch (const std::exception&)
+
+	const auto* entry = assetManager.GetAssetEntry(shaderId);
+
+	if (!entry || entry->type != AssetType::MaterialShader)
 	{
-		ReportError(owner, L"Could not resolve the shader path or complete the file operation.");
-		return false;
+		ReportError(owner, L"The material shader is missing from the asset catalog or has the wrong type.");
+		return nullptr;
 	}
-	
+
+	return entry;
 }
 
-bool OpenMaterialShaderSource(AssetManager& assetManager, MaterialEditState& editingState)
-{
-	if (!editingState.HasSavedAsset())
-	{
-		// The editing asset is not exists on disk, require the user to save it first.
-		// Visual Studio cannot open a shader source file that is not yet saved to disk.
-		bool saved = MaterialAssetWorkflow::SaveMaterialAs(editingState);
-
-		if (!saved)
-		{
-			return false;
-		}
-	}
-	else if (editingState.IsShaderSourceUnsaved())
-	{
-		// The shader source file is exists on disk, but the editing shader source is not saved to disk.
-		// Automatically save the editing shader source to disk before opening it in Visual Studio.
-		bool saved = MaterialAssetWorkflow::SaveMaterial(editingState);
-
-		if (!saved)
-		{
-			return false;
-		}
-	}
-
-	auto editingAsset = editingState.GetEditingAsset();
-
-	if (!editingAsset)
-	{
-		return false;
-	}
-
-	auto shaderAssetId = editingAsset->shader;
-
-	if (!shaderAssetId.IsValid())
-	{
-		return false;
-	}
-	
-	auto entry = assetManager.GetAssetEntry(shaderAssetId);
-
-	const fs::path assetRoot = PathManager::Resolve("asset");
-	const  fs::path shaderPath = assetRoot / entry->relativePath;
-
-	return OpenMaterialShaderWithPath(shaderPath);
-}
-
-bool OpenMaterialShaderWithPath(const std::filesystem::path& selected)
+bool OpenMaterialShaderWithPath(
+	const std::filesystem::path& selected,
+	const Guid& expectedShaderId)
 {
 	const HWND owner = GetActiveWindow();
 
@@ -245,9 +83,9 @@ bool OpenMaterialShaderWithPath(const std::filesystem::path& selected)
 			return false;
 		}
 
-		if (metadata->type != "MaterialShader")
+		if (metadata->type != "MaterialShader" || metadata->guid != expectedShaderId)
 		{
-			ReportError(owner, L"The selected HLSL file is not a Material Shader asset.");
+			ReportError(owner, L"The HLSL metadata does not match the material shader.");
 			return false;
 		}
 
@@ -279,39 +117,144 @@ bool OpenMaterialShaderWithPath(const std::filesystem::path& selected)
 	}
 }
 
-bool OnCompileMaterial(MaterialEditState& editingState)
+
+}	// namespace
+
+namespace MaterialShaderWorkflow
 {
-	ShaderSourceEditMode mode = editingState.GetShaderSourceEditMode();
 
-	std::string newSource;
+bool OpenMaterialShaderSource(AssetManager& assetManager, MaterialEditState& editingState)
+{
+	const HWND owner = GetActiveWindow();
 
-	switch (mode)
+	if (editingState.GetShaderSourceEditMode() != ShaderSourceEditMode::HLSL)
 	{
-	case ShaderSourceEditMode::HLSL:
-		// Load source string from the corresponding hlsl file on disk.
-
-		break;
-	case ShaderSourceEditMode::Graph:
-		// Convert graph nodes to HLSL source code.
-
-		break;
-	default:
-		break;
+		ReportError(owner, L"Material shader source can be opened only in HLSL mode.");
+		return false;
 	}
 
-	// Apply the new shader source to the editing state.
-	editingState.SetEditingShaderSource(std::move(newSource));
-	
-	// Analyze the material shader source to extract the parameters.
+	const auto* asset = editingState.GetEditingAsset();
 
-	// Apply the new parameter declarations to the editing material asset.
+	if (!asset)
+	{
+		ReportError(owner, L"Open or create a material first.");
+		return false;
+	}
 
+	if (editingState.IsShaderSourceUnsaved())
+	{
+		ReportError(owner, L"Save the material asset before opening the shader source.");
+		return false;
+	}
 
-	// Mark the preview update state to pending.
-	// The preview material will be updated on the next render frame.
-	// Actual material shader registrtation and updating material is handled in MaterialPreviewState::UpdatePreviewMaterial().
-	// Shader compilation and variant generation is handled in the renderer after the preview material is updated.
-	editingState.MarkPreviewUpdated();
+	const auto* entry = FindMaterialShader(assetManager, asset->shader);
+
+	if (!entry)
+	{
+		return false;
+	}
+
+	try
+	{
+		const auto root = fs::absolute(assetManager.GetAssetRoot());
+		const auto path = (root / fs::u8path(entry->relativePath)).lexically_normal();
+
+		return OpenMaterialShaderWithPath(path, entry->guid);
+	}
+	catch (const std::exception&)
+	{
+		ReportError(owner, L"Could not resolve the material shader path.");
+		return false;
+	}
+}
+
+bool LoadMaterialShaderSource(
+	AssetManager& assetManager,
+	const Guid& shaderId,
+	std::string& output)
+{
+	const HWND owner = GetActiveWindow();
+	const auto* entry = FindMaterialShader(assetManager, shaderId);
+
+	if (!entry)
+	{
+		return false;
+	}
+
+	try
+	{
+		const auto root = fs::absolute(assetManager.GetAssetRoot());
+		const auto relativePath = fs::u8path(entry->relativePath);
+		const auto shaderPath = (root / relativePath).lexically_normal();
+		const auto metadata = MetaFile::TryLoadMetadata(shaderPath.string());
+
+		if (!metadata || metadata->type != "MaterialShader" || metadata->guid != shaderId)
+		{
+			ReportError(owner, L"The HLSL metadata does not match the referenced shader.");
+			return false;
+		}
+
+		std::vector<std::byte> bytes;
+
+		const auto result = rendering::assets::LoadShader(root, relativePath, bytes);
+
+		if (!result.IsSuccess())
+		{
+			ReportError(owner, result);
+			return false;
+		}
+
+		std::string source(
+			reinterpret_cast<const char*>(bytes.data()),
+			bytes.size());
+
+		if (source.find('\0') != std::string::npos)
+		{
+			ReportError(owner, L"The HLSL source contains a null byte. Save the file as UTF-8.");
+			return false;
+		}
+
+		output = std::move(source);
+		return true;
+	}
+	catch (const std::exception& error)
+	{
+		const auto failure = rendering::Result::Failure(
+			std::string("Material Editor: Failed to read the HLSL source. ") +
+			error.what());
+
+		ReportError(owner, failure);
+		return false;
+	}
+}
+
+bool OnCompileMaterial(AssetManager& assetManager, MaterialEditState& editingState)
+{
+	if (editingState.GetShaderSourceEditMode() != ShaderSourceEditMode::HLSL)
+	{
+		ReportError(
+			GetActiveWindow(),
+			L"Material compilation is currently available only in HLSL mode.");
+
+		return false;
+	}
+
+	const auto* asset = editingState.GetEditingAsset();
+
+	if (!asset)
+	{
+		ReportError(GetActiveWindow(), L"Open or create a material first.");
+		return false;
+	}
+
+	std::string source;
+
+	if (!LoadMaterialShaderSource(assetManager, asset->shader, source))
+	{
+		return false;
+	}
+
+	editingState.ApplyLoadedShaderSource(std::move(source));
 	return true;
 }
 

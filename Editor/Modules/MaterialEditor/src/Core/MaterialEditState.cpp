@@ -16,18 +16,30 @@ void MaterialEditState::StartNewMaterial(MaterialAsset asset, std::string shader
 	m_shaderSourceEditMode = editMode;
 }
 
-void MaterialEditState::OpenMaterialAsset(std::filesystem::path path, MaterialAsset asset)
+void MaterialEditState::OpenMaterialAsset(
+	std::filesystem::path path,
+	MaterialAsset asset,
+	std::string shaderSource)
 {
 	MaterialAsset snapshot = asset;
+
+	ApplyLoadedShaderSource(std::move(shaderSource));
 	m_editingAssetState = std::move(asset);
 	MarkSaved(std::move(path), std::move(snapshot));
-	m_previewUpdateState = PreviewUpdateState::Pending;
+	m_shaderSourceEditMode = ShaderSourceEditMode::HLSL;
 }
 
 void MaterialEditState::MarkSaved(std::filesystem::path path, MaterialAsset snapshot) noexcept
 {
 	m_materialAssetPath = std::move(path);
 	m_savedAssetState = std::move(snapshot);
+}
+
+void MaterialEditState::ApplyLoadedShaderSource(std::string source)
+{
+	m_savedShaderSource = source;
+	m_editingShaderSource = std::move(source);
+	MarkPreviewUpdatePending();
 }
 
 std::vector<rendering::MaterialParameter> MaterialEditState::GetMaterialOverrides(AssetManager& assetManager) const
@@ -181,15 +193,4 @@ void MaterialEditState::OverwriteParameterValues(const std::vector<MaterialAsset
 	{
 		m_editingAssetState->parameters.push_back(param);
 	}
-}
-
-void MaterialEditState::SetShaderAsset(const Guid& shaderAssetId)
-{
-	if (!m_editingAssetState || !shaderAssetId.IsValid())
-	{
-		return;
-	}
-
-	m_editingAssetState->shader = shaderAssetId;
-	m_previewUpdateState = PreviewUpdateState::Pending;
 }
