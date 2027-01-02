@@ -52,6 +52,12 @@ bool MaterialEditorModule::Initialize(editor::EditorContext& context)
 	}
 
 	m_previewTarget = created.handle;
+
+
+
+	m_materialGraphPanel.Initialize();
+
+
 	
 	return context.registerImage(m_previewTarget, m_previewImage);
 }
@@ -65,8 +71,12 @@ void MaterialEditorModule::DrawUI()
 	m_menuBarCallbacks.canSave = m_editingState.HasAsset();
 	m_menuBar.Render(m_menuBarCallbacks);
 	m_toolBar.Render(m_toolBarCallbacks);
-	m_detailsPanel.Render(m_detailsPanelCallbacks, m_editingState.GetEditingAsset(),
+	m_detailsPanel.Render(
+		m_detailsPanelCallbacks,
+		m_editingState.GetEditingAsset(),
 		*m_engineContext->pAssetManager);
+	m_materialGraphPanel.Render(m_materialGraphPanelCallbacks);
+
 	RenderUnsavedAssetModal();
 
 	auto meshType = m_previewState.GetPreviewMeshType();
@@ -297,6 +307,7 @@ void MaterialEditorModule::Finalize()
 	}
 
 	auto& renderer = *m_engineContext->pRenderer;
+
 	if (m_previewTarget != rendering::RenderTargetTextureHandle{})
 	{
 		const auto result = renderer.DestroyRenderTargetTexture(m_previewTarget);
@@ -306,6 +317,8 @@ void MaterialEditorModule::Finalize()
 		}
 		m_previewTarget = {};
 	}
+
+	m_materialGraphPanel.Finalize();
 
 	m_previewAssets.Finalize(renderer);
 	m_previewImage = ImTextureID_Invalid;

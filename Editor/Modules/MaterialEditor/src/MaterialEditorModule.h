@@ -9,6 +9,7 @@
 #include "UI/MenuBar.h"
 #include "UI/ToolBar.h"
 #include "UI/DetailsPanel.h"
+#include "UI/MaterialGraphPanel.h"
 
 //----------------------------------------------------------------------------------
 // MaterialEditorModule
@@ -63,6 +64,8 @@ private:
 	ToolBarCallbacks m_toolBarCallbacks;
 	DetailsPanel m_detailsPanel;
 	DetailsPanelCallbacks m_detailsPanelCallbacks;
+	MaterialGraphPanel m_materialGraphPanel;
+	MaterialGraphPanelCallbacks m_materialGraphPanelCallbacks;
 
 	//-----------------------------------------------------------------
 	// Preview rendering and control.

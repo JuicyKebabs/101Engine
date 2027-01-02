@@ -40,3 +40,7 @@ struct ToolBarCallbacks
 {
 	std::function<void()> onCompileMaterialShader;
 };
+
+struct MaterialGraphPanelCallbacks
+{
+};
